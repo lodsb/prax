@@ -45,7 +45,7 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cache
 from pathlib import Path
 from typing import Any, Protocol
@@ -92,6 +92,9 @@ class ModelSpec:
     file: str | None = None
     n_ctx: int = DEFAULT_CTX  # the server's context per slot (openai)
     effort: str | None = None
+    # how much an openai model thinks before it answers (THINKING), sent
+    # with every request; None sends nothing and leaves the server's default
+    thinking: str | None = None
     price: tuple[float, float] | None = None  # USD per million in, out
     # whether a call to this model costs money. A claude model does; an
     # openai one at somebody else's API does as soon as it is priced;
@@ -221,6 +224,7 @@ def _spec_from(name: str, raw: dict[str, Any]) -> ModelSpec:
         "api_key_env",
         "n_ctx",
         "effort",
+        "thinking",
         "price",
         "paid",
         "serve",
@@ -247,11 +251,26 @@ def _spec_from(name: str, raw: dict[str, Any]) -> ModelSpec:
         file=raw.get("file"),
         n_ctx=int(raw.get("n_ctx", DEFAULT_CTX)),
         effort=raw.get("effort"),
+        thinking=_thinking(raw.get("thinking"), f"model {name!r}"),
         price=(float(price[0]), float(price[1])) if price else None,
         paid_=None if raw.get("paid") is None else bool(raw.get("paid")),
         params=tuple(sorted((k, v) for k, v in raw.items() if k not in known)),
         serve=tuple(sorted(serve.items())),
     )
+
+
+THINKING = ("none", "low", "medium", "high")
+
+
+def _thinking(level: Any, where: str) -> str | None:
+    """A thinking level as the file gives it, checked; None when unset."""
+    if level is None:
+        return None
+    if level is False:  # YAML reads a bare `no`/`off` as false
+        return "none"
+    if str(level) not in THINKING:
+        raise ConfigError(f"{where}: thinking must be one of {THINKING}")
+    return str(level)
 
 
 def spec(name: str) -> ModelSpec | None:
@@ -305,6 +324,10 @@ def resolve(step: str) -> ModelSpec | None:
         model_id = os.environ.get(f"PRAX_{step.upper()}_MODEL")
         if model_id and model_id != result.model:
             result = ModelSpec(**{**result.__dict__, "model": model_id})
+    level = (load().get("steps", {}).get(step) or {}).get("thinking")
+    if result is not None and level is not None:
+        # the step's level over the model's: one server, a level a step
+        result = replace(result, thinking=_thinking(level, f"step {step!r}"))
     return result
 
 
@@ -447,6 +470,7 @@ class OpenAIRuntime:
     model: str
     api_key_env: str | None = None
     timeout: float = OPENAI_TIMEOUT
+    thinking: str | None = None  # ModelSpec.thinking
 
     def count_tokens(self, text: str) -> int | None:
         """What this server makes of the text, through llama.cpp's
@@ -510,6 +534,12 @@ class OpenAIRuntime:
             body["repeat_penalty"] = repeat_penalty
         if grammar:
             body["grammar"] = grammar
+        if self.thinking:
+            # the OpenAI field, which Strata reads; llama-server and vLLM
+            # turn a hybrid model's thinking off through its template
+            body["reasoning_effort"] = self.thinking
+            if self.thinking == "none":
+                body["chat_template_kwargs"] = {"enable_thinking": False}
         data = post_json(
             self.base_url.rstrip("/") + "/chat/completions", body, self._key()
         )
@@ -979,7 +1009,7 @@ def claude_usage(u: Any) -> dict[str, int]:
 def _runtime(s: ModelSpec) -> Any:
     if s.kind == "openai":
         assert s.base_url is not None and s.model is not None
-        return OpenAIRuntime(s.base_url, s.model, s.api_key_env)
+        return OpenAIRuntime(s.base_url, s.model, s.api_key_env, thinking=s.thinking)
     if s.kind == "claude":
         assert s.model is not None
         return ClaudeRuntime(s.model, effort=s.effort)

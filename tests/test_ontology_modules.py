@@ -11,13 +11,13 @@ from prax.graph import ontology
 from tests.conftest import copy_ontology
 
 EVERY_MODULE = (
-    "core9+computing2+craft2+electronics1+kitchen2+music2+research10"
+    "core9+computing2+craft2+electronics1+kitchen2+music2+research11"
     "+society2+sound2+studio6+workshop2"
 )
 # what a document with no domain set is read against: music and sound
 # are opt_in
 UNDOMAINED = (
-    "core9+computing2+craft2+electronics1+kitchen2+research10"
+    "core9+computing2+craft2+electronics1+kitchen2+research11"
     "+society2+studio6+workshop2"
 )
 
@@ -100,6 +100,14 @@ def test_aliases() -> None:
     assert o.canonical_relation("about") == "about"
 
 
+def test_a_paper_that_claims_proposes() -> None:
+    """research 11: a model with no grammar writes "paper claims claim"."""
+    o = ontology.current()
+    for said in ("claims", "claim"):
+        assert o.canonical_relation(said) == "proposes"
+    o.check_edge("paper", "proposes", "claim")
+
+
 def test_for_domains_keeps_core_and_requirements() -> None:
     o = _compose(CORE, RESEARCH, FAMILY)
     fam = o.for_domains(["family"])
@@ -180,7 +188,7 @@ def test_repo_modules_load(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
     assert ontology.current().version == EVERY_MODULE
     text = (d / "research.yaml").read_text(encoding="utf-8")
     (d / "research.yaml").write_text(
-        text.replace("version: 10", "version: 99", 1), encoding="utf-8"
+        text.replace("version: 11", "version: 99", 1), encoding="utf-8"
     )
     assert (
         ontology.current().version
@@ -225,7 +233,7 @@ def test_craft_kitchen_and_workshop_modules() -> None:
     # reads the word as its own method
     assert o.canonical_type("technique") == "technique"
     assert o.for_domains(["research"]).canonical_type("technique") == "method"
-    assert o.for_domains(["research"]).version == "core9+research10"
+    assert o.for_domains(["research"]).version == "core9+research11"
 
 
 def test_studio_module() -> None:

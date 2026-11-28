@@ -457,3 +457,61 @@ def test_one_rule_says_two_addresses_are_one_server() -> None:
     assert models.same_server("http://h:8080", "http://h:8080/v1/")
     assert not models.same_server("http://h:8080", "http://h:8081")
     assert not models.same_server(None, "http://h:8080")
+
+
+THINKING = """
+models:
+  big: {kind: openai, base_url: http://box:8080/v1, model: big, thinking: none}
+  plain: {kind: openai, base_url: http://box:8091/v1, model: plain}
+steps:
+  extract: {model: big}
+  ask: {model: big, thinking: high}
+  titles: {model: plain}
+"""
+
+
+def test_thinking_is_the_models_unless_the_step_says(
+    data_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data_dir.mkdir(parents=True, exist_ok=True)
+    (data_dir / models.CONFIG_NAME).write_text(THINKING, encoding="utf-8")
+    models.reset()
+    for var in ("PRAX_EXTRACT", "PRAX_ASK", "PRAX_TITLES"):
+        monkeypatch.delenv(var, raising=False)
+    extract, ask, titles = (models.resolve(s) for s in ("extract", "ask", "titles"))
+    assert extract and ask and titles
+    assert (extract.thinking, ask.thinking, titles.thinking) == ("none", "high", None)
+    # one server, two runtimes: each sends its own level
+    assert models.runtime(extract) is not models.runtime(ask)
+    assert models.runtime(extract).thinking == "none"
+
+
+def test_thinking_reaches_the_request(monkeypatch: pytest.MonkeyPatch) -> None:
+    bodies: list[dict[str, Any]] = []
+
+    def fake_post(url: str, body: dict[str, Any], key: str | None) -> dict[str, Any]:
+        bodies.append(body)
+        return {"choices": [{"message": {"content": "x"}}], "usage": {}}
+
+    monkeypatch.setattr(models, "post_json", fake_post)
+    for level in ("none", "high", None):
+        models.OpenAIRuntime("http://box/v1", "m", thinking=level).chat("s", "u")
+    off, high, unset = bodies
+    assert off["reasoning_effort"] == "none"
+    assert off["chat_template_kwargs"] == {"enable_thinking": False}
+    assert high["reasoning_effort"] == "high" and "chat_template_kwargs" not in high
+    # a model that says nothing sends nothing: a hosted API may refuse the fields
+    assert "reasoning_effort" not in unset and "chat_template_kwargs" not in unset
+
+
+def test_an_unknown_thinking_level_is_refused(
+    data_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data_dir.mkdir(parents=True, exist_ok=True)
+    (data_dir / models.CONFIG_NAME).write_text(
+        THINKING.replace("thinking: high", "thinking: lots"), encoding="utf-8"
+    )
+    monkeypatch.delenv("PRAX_ASK", raising=False)
+    models.reset()
+    with pytest.raises(models.ConfigError, match="thinking"):
+        models.resolve("ask")

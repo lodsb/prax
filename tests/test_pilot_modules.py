@@ -176,3 +176,19 @@ def test_the_stamps_move_to_studio_six_and_research_ten(
     meta = store.get_meta(con, doc)
     assert meta["extraction"]["ontology_version"] == "core9+craft2+studio6+workshop2"
     assert meta["parts"]["plan"]["version"] == "core9+research10"
+
+
+def test_the_stamps_move_to_research_eleven(con: sqlite3.Connection) -> None:
+    doc = store.ingest_text(con, "a paper read under research ten " * 20)["doc_id"]
+    meta = store.get_meta(con, doc)
+    meta["extraction"] = {"ontology_version": "core9+research10+society2"}
+    meta["parts"] = {"plan": {"version": "core9+research10"}}
+    store.set_meta(con, doc, meta)
+    con.executescript(
+        resources.files("prax.migrations")
+        .joinpath("0077_claims_alias_module.sql")
+        .read_text(encoding="utf-8")
+    )
+    meta = store.get_meta(con, doc)
+    assert meta["extraction"]["ontology_version"] == "core9+research11+society2"
+    assert meta["parts"]["plan"]["version"] == "core9+research11"

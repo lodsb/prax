@@ -2098,6 +2098,28 @@ Claude-kind model or llama-server for extraction. The door stays lean:
 the model lives in the server's process, not the door's (invariant 7).
 `GET /ask/config` shows what the door resolved.
 
+A server that thinks unless it is told otherwise is told per request.
+`thinking` on an `openai` model is `none`, `low`, `medium` or `high`,
+and a step may set its own over the model's. It is sent as the request's
+`reasoning_effort`; `none` also sends `chat_template_kwargs:
+{enable_thinking: false}`, which llama-server and vLLM pass to the
+model's template. A model that says nothing sends neither field, since a
+hosted API may refuse them. Strata, which serves Qwen3.8-Flash-Next with
+its experts split between the card and RAM, thinks at `high` by default
+and has no grammar decoder, so extraction there wants `none`:
+
+    models:
+      strata: {kind: openai, base_url: http://127.0.0.1:8080/v1,
+               model: qwen3.8-flash-next-iq3_s, n_ctx: 32768, thinking: none}
+    steps:
+      extract: {model: strata}
+      ask:     {model: strata, thinking: high}
+
+The thinking comes back in its own field and is not kept. It counts
+against the step's `max_tokens`: Strata asked 17 x 23 at `high` with 40
+tokens thought for all 40 and answered "3" (2026-11-28), so a step
+that thinks needs room for the thinking as well as the answer.
+
 ### Settings no other section names
 
 These are read by the code and named nowhere else in this guide. Each

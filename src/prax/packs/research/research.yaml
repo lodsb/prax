@@ -44,8 +44,12 @@
 # Schroeder allpass section). Of the 360 open review items refused only
 # for that on 2026-11-27, a sample of 20 was 15 right, 4 weak, 1 wrong.
 # Only widened: every v9 reading is valid under v10.
+# v11 (2026-11-28): aliases only, `claims` and `claim` for `proposes`. A
+# model with no grammar to hold it to the relations (Qwen3.8-Flash-Next on
+# Strata) wrote "paper claims claim" 17 times in 12 documents where the
+# 27B under its grammar wrote proposes; the review queue holds 33 more.
 module: research
-version: 10
+version: 11
 requires: [core]
 self_types: [paper]
 
@@ -236,6 +240,8 @@ relation_aliases:
   compares: contrasts
   is_about: about
   proposed: proposes
+  claims: proposes
+  claim: proposes
   mentioned_in: {to: mentions, reversed: true}
   discussed_in: {to: mentions, reversed: true}
   used_in: {to: uses, reversed: true}
