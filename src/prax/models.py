@@ -539,6 +539,44 @@ class OpenAIRuntime:
             body["repeat_penalty"] = repeat_penalty
         if grammar:
             body["grammar"] = grammar
+        message, usage = self._complete(body, record)
+        return (message.get("content") or "").strip(), usage
+
+    def converse(
+        self,
+        system: str,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+        *,
+        max_tokens: int = 2000,
+        temperature: float = 0.0,
+        repeat_penalty: float = 1.0,
+        think_tokens: int | None = None,
+    ) -> tuple[dict[str, Any], dict[str, int]]:
+        """A turn of a conversation with ``tools`` (OpenAI function
+        definitions): the assistant's message as the server wrote it, its
+        ``content``, ``tool_calls`` and ``reasoning_content`` when it has
+        them. ``think_tokens`` caps a thinking model's reasoning where the
+        server reads ``reasoning_budget_tokens`` (Strata), so the thinking
+        cannot eat the call. llama-server needs ``--jinja`` for tools."""
+        body: dict[str, Any] = {
+            "model": self.model,
+            "messages": [{"role": "system", "content": system}, *messages],
+            "tools": tools,
+            "max_tokens": max_tokens,
+            "temperature": temperature,
+        }
+        if repeat_penalty != 1.0:
+            body["repeat_penalty"] = repeat_penalty
+        if think_tokens and self.thinking and self.thinking != "none":
+            body["reasoning_budget_tokens"] = think_tokens
+        return self._complete(body, True)
+
+    def _complete(
+        self, body: dict[str, Any], record: bool
+    ) -> tuple[dict[str, Any], dict[str, int]]:
+        """One chat completion: the thinking level added, the use of a keyed
+        server recorded, the first choice's message and the token counts."""
         if self.thinking:
             # the OpenAI field, which Strata reads; llama-server and vLLM
             # turn a hybrid model's thinking off through its template
@@ -548,7 +586,7 @@ class OpenAIRuntime:
         data = post_json(
             self.base_url.rstrip("/") + "/chat/completions", body, self._key()
         )
-        text = (data["choices"][0]["message"].get("content") or "").strip()
+        message: dict[str, Any] = data["choices"][0]["message"]
         u = data.get("usage") or {}
         if self.api_key_env and record:
             # a server that takes a key is a service that bills (a local
@@ -564,7 +602,7 @@ class OpenAIRuntime:
                     "output_tokens": u.get("completion_tokens"),
                 },
             )
-        return text, {
+        return message, {
             "input_tokens": int(u.get("prompt_tokens", 0) or 0),
             "output_tokens": int(u.get("completion_tokens", 0) or 0),
         }

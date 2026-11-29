@@ -388,7 +388,8 @@ weak `mentions` relation, both grown from the review queue's evidence.
 With steps the model surfs before it answers (`prax.answering.surf`): a bounded
 loop of the door's own reads (search again, read on or into a document
 by words, facts, walk, similar, drop) under a per-step grammar for
-local models. Two budgets, steps and tokens of reading, are clamped to
+local models, or as the model's own tool calls (`steps.ask.protocol:
+calls`, `prax.answering.calls`). Two budgets, steps and tokens of reading, are clamped to
 the model's context. The trail is streamed and kept with the answer.
 Nothing in the loop writes. What that model may and may not do is the
 reference `docs/ask.md`.

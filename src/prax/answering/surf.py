@@ -211,12 +211,16 @@ class Surf:
                 parts += [f"Q: {q}", f"A: {a}"]
         parts.append("")
         parts += self.log
-        parts.append(
+        parts.append(self.left())
+        return "\n".join(parts) + "\n"
+
+    def left(self) -> str:
+        """What the budgets have left, the line after every result."""
+        return (
             f"Now step {len(self.steps)}: {self.steps_left} steps and about"
             f" {self.tokens_left:,} tokens of reading left."
             + (" This is the last step." if self.steps_left == 1 else "")
         )
-        return "\n".join(parts) + "\n"
 
     def spend(self, text: str) -> str:
         """Charge a result against the reading budget; cut it to what is
@@ -782,45 +786,12 @@ def run(
     if not s.passages and mode != "open":
         return _result(s, answerer, None, t0)  # nothing to surf from
 
-    while s.steps_left > 0 and s.tokens_left * 4 > HIT_CHARS:
-        if stop is not None and stop.is_set():
-            return _result(s, answerer, None, t0)
-        t = time.monotonic()
-        try:
-            text, usage = answerer.step(
-                system(s.tools), s.message(), grammar=grammar(s)
-            )
-        except Exception as exc:  # noqa: BLE001 - answer from what was read
-            record(Step(len(s.steps), "error"), f"the model failed: {exc}", [], t)
-            break
-        s.add_usage(usage)
-        said, action, arg = parse(text)
-        s.steps_left -= 1
-        step = Step(len(s.steps), action, arg, said)
-        if action == "answer":
-            s.log += [f"Step {step.n} · note: {said}", "answer", ""]
-            record(step, "enough read", [], t)
-            break
-        added = []
-        key = (action, " ".join(arg.split()).lower())
-        if key in s.barren:
-            # the same move, the same nothing: a small model asked the same
-            # dead end five times in a row on a twelve-step budget
-            result = (
-                f"step {s.barren[key]} asked that and it brought nothing;"
-                " ask something else"
-            )
-        elif action in PACK_TOOLS and not s.tools:
-            result, added = f"{action} is not available here", []
-        else:
-            result, added = DO[action](con, s, arg)
-            if action in PACK_TOOLS:
-                s.worked.append(f"{action}: {' '.join(arg.split())}\n  -> {result}")
-        if not added:
-            s.barren.setdefault(key, step.n)
-        line = f"{action}: {arg}" if arg else action
-        s.log += [f"Step {step.n} · note: {said}", line, s.spend(result), ""]
-        record(step, result, added, t)
+    if protocol_of(answerer) == "calls":
+        from prax.answering import calls
+
+        calls.loop(con, s, answerer, record, stop)
+    else:
+        _lines(con, s, answerer, record, stop)
 
     kept = s.kept
     if (not kept and mode != "open") or (stop is not None and stop.is_set()):
@@ -841,6 +812,83 @@ def run(
     text, usage = answerer.answer(bundle)
     s.add_usage(usage)
     return _result(s, answerer, text, t0, bundle)
+
+
+def act(
+    con: sqlite3.Connection, s: Surf, action: str, arg: str, n: int
+) -> tuple[str, list[int]]:
+    """Step ``n``'s action done: what it brought back and the passages it
+    added. A move that brought nothing before is not made again."""
+    key = (action, " ".join(arg.split()).lower())
+    added: list[int] = []
+    if key in s.barren:
+        # the same move, the same nothing: a small model asked the same
+        # dead end five times in a row on a twelve-step budget
+        result = (
+            f"step {s.barren[key]} asked that and it brought nothing;"
+            " ask something else"
+        )
+    elif action in PACK_TOOLS and not s.tools:
+        result = f"{action} is not available here"
+    else:
+        result, added = DO[action](con, s, arg)
+        if action in PACK_TOOLS:
+            s.worked.append(f"{action}: {' '.join(arg.split())}\n  -> {result}")
+    if not added:
+        s.barren.setdefault(key, n)
+    return result, added
+
+
+def _lines(
+    con: sqlite3.Connection,
+    s: Surf,
+    answerer: ask.Answerer,
+    record: Callable[[Step, str, list[int], float], None],
+    stop: threading.Event | None,
+) -> None:
+    """The steps as two lines each under the grammar (``protocol: lines``)."""
+    while s.steps_left > 0 and s.tokens_left * 4 > HIT_CHARS:
+        if stop is not None and stop.is_set():
+            return
+        t = time.monotonic()
+        try:
+            text, usage = answerer.step(
+                system(s.tools), s.message(), grammar=grammar(s)
+            )
+        except Exception as exc:  # noqa: BLE001 - answer from what was read
+            record(Step(len(s.steps), "error"), f"the model failed: {exc}", [], t)
+            break
+        s.add_usage(usage)
+        said, action, arg = parse(text)
+        s.steps_left -= 1
+        step = Step(len(s.steps), action, arg, said)
+        if action == "answer":
+            s.log += [f"Step {step.n} · note: {said}", "answer", ""]
+            record(step, "enough read", [], t)
+            break
+        result, added = act(con, s, action, arg, step.n)
+        line = f"{action}: {arg}" if arg else action
+        s.log += [f"Step {step.n} · note: {said}", line, s.spend(result), ""]
+        record(step, result, added, t)
+
+
+PROTOCOLS = ("lines", "calls")
+
+
+def protocol_of(answerer: Any) -> str:
+    """How a step is written (``steps.ask.protocol``): ``lines``, a note and
+    an action under the grammar, or ``calls``, the model's own tool calls
+    (``prax.answering.calls``), where the answerer can make them."""
+    from prax import models
+
+    chosen = str(models.settings("ask").get("protocol", "lines"))
+    if chosen not in PROTOCOLS:
+        raise ValueError(
+            f"steps.ask.protocol is {' or '.join(PROTOCOLS)}, not {chosen!r}"
+        )
+    if chosen == "calls" and getattr(answerer, "converses", False):
+        return "calls"
+    return "lines"
 
 
 def results_of(s: Surf) -> list[str]:

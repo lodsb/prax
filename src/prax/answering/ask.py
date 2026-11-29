@@ -422,6 +422,7 @@ def gather(
 # were cut off mid-string at that (2026-10-02). The step's grammar bounds
 # its length, so this only has to let a whole one through
 STEP_TOKENS = 400
+THINK_TOKENS = 2000  # what a thinking model may think before a step's call
 
 
 class Answerer(Protocol):
@@ -499,6 +500,32 @@ class LocalAnswerer:
             repeat_penalty=self.repeat_penalty,
         )
 
+    @property
+    def converses(self) -> bool:
+        """Whether the runtime takes tool calls (``prax.answering.calls``)."""
+        return callable(getattr(self.runtime, "converse", None))
+
+    def converse(
+        self,
+        system: str,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+    ) -> tuple[dict[str, Any], dict[str, int]]:
+        """A surf step as a tool call: a thinking model gets ``THINK_TOKENS``
+        to think in on top of the step's own."""
+        thinking = getattr(self.runtime, "thinking", None)
+        think = THINK_TOKENS if thinking and thinking != "none" else 0
+        got: tuple[dict[str, Any], dict[str, int]] = self.runtime.converse(  # type: ignore[attr-defined]
+            system,
+            messages,
+            tools,
+            max_tokens=STEP_TOKENS + think,
+            temperature=self.temperature,
+            repeat_penalty=self.repeat_penalty,
+            think_tokens=think or None,
+        )
+        return got
+
 
 @dataclass
 class ClaudeAnswerer:
@@ -541,9 +568,43 @@ class StubAnswerer:
     name = "stub"
     reading = (4000, 6000)
 
-    def __init__(self, script: list[str] | None = None) -> None:
+    def __init__(
+        self,
+        script: list[str] | None = None,
+        calls: list[dict[str, Any]] | None = None,
+    ) -> None:
         self.script = list(script or [])
         self.steps: list[dict[str, Any]] = []
+        # surfing with tool calls: the assistant messages to play, in order
+        # (an empty list answers at once); None surfs in lines
+        self.calls = None if calls is None else list(calls)
+
+    @property
+    def converses(self) -> bool:
+        return self.calls is not None
+
+    def converse(
+        self,
+        system: str,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+    ) -> tuple[dict[str, Any], dict[str, int]]:
+        self.steps.append(
+            {"system": system, "messages": [dict(m) for m in messages], "tools": tools}
+        )
+        reply = self.calls.pop(0) if self.calls else None
+        if reply is None:
+            reply = {
+                "content": "",
+                "tool_calls": [
+                    {
+                        "id": "end",
+                        "type": "function",
+                        "function": {"name": "answer", "arguments": "{}"},
+                    }
+                ],
+            }
+        return reply, {"input_tokens": 10, "output_tokens": 20}
 
     def answer(self, bundle: Bundle) -> tuple[str, dict[str, int]]:
         cite = "[1]" if bundle.passages else ""

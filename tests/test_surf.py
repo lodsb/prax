@@ -604,3 +604,182 @@ def test_a_walk_says_a_fact_once_with_how_many_state_it(
     said = surf.do_walk(con, s, "STFT")
     assert said.count("→ Fourier") == 1
     assert f"(doc {docs[0]} +2 more)" in said
+
+
+# ------------------------------------------------- steps as tool calls
+
+
+def _call(name: str, args: dict | str, i: int = 0) -> dict:
+    raw = args if isinstance(args, str) else json.dumps(args)
+    return {
+        "id": f"c{i}",
+        "type": "function",
+        "function": {"name": name, "arguments": raw},
+    }
+
+
+def _calls(monkeypatch: pytest.MonkeyPatch) -> None:
+    from prax import models
+
+    real = models.settings
+    monkeypatch.setattr(
+        models,
+        "settings",
+        lambda step: (
+            {**real(step), "protocol": "calls"} if step == "ask" else real(step)
+        ),
+    )
+
+
+def test_a_surf_in_tool_calls_reads_walks_and_answers(
+    con: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from prax.answering import calls
+
+    _calls(monkeypatch)
+    fdn, _conv, _cake = _library(con)
+    first = ask.gather(con, "reverb from a delay matrix", limit=6).passages
+    n_fdn = next(p.n for p in first if p.doc_id == fdn)
+    replies = [
+        {
+            "content": "",
+            "reasoning_content": "Thinking. The passage stops before losslessness.",
+            "tool_calls": [_call("read", {"passage": n_fdn})],
+        },
+        {
+            "content": "the method",
+            "tool_calls": [_call("walk", {"entity": "Householder FDN"})],
+        },
+        {"content": "no call at all"},  # a reply without a call: reminded
+        {"content": "", "tool_calls": [_call("read", "{not json")]},  # an error result
+        {"content": "enough", "tool_calls": [_call("answer", {})]},
+    ]
+    answerer = ask.StubAnswerer(calls=replies)
+    r = ask.ask(
+        con,
+        "how does a feedback delay network make reverb?",
+        answerer=answerer,
+        steps=8,
+        tokens=4000,
+        limit=6,
+    )
+    actions = [s["action"] for s in r["trail"]]
+    assert actions == ["search", "read", "walk", "error", "read", "answer"]
+    assert r["trail"][1]["note"].endswith("stops before losslessness.")
+    assert "lossless" in _by_doc(r, fdn)[1]["text"]
+    assert r["trail"][3]["result"] == "no tool called"
+    assert r["trail"][4]["result"].startswith("error: the arguments are not JSON")
+    assert r["answer"] and r["steps"] == 5
+    # the tools offered and the conversation the model saw
+    last = answerer.steps[-1]
+    assert last["system"] == calls.SYSTEM
+    assert [t["function"]["name"] for t in last["tools"]][:7] == [
+        "search",
+        "read",
+        "facts",
+        "walk",
+        "similar",
+        "drop",
+        "answer",
+    ]
+    roles = [m["role"] for m in last["messages"]]
+    assert roles == [
+        "user",
+        "assistant",
+        "tool",
+        "assistant",
+        "tool",
+        "assistant",
+        "user",
+        "assistant",
+        "tool",
+    ]
+    first_msg, walked = last["messages"][0]["content"], last["messages"][4]["content"]
+    assert first_msg.startswith("Question: how does") and "Step 0 · search" in first_msg
+    assert "extends: → Jot's FDN" in walked and "steps and about" in walked
+    assert last["messages"][2]["tool_call_id"] == "c0"
+
+
+def test_a_model_that_never_calls_ends_the_surf(
+    con: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _calls(monkeypatch)
+    _library(con)
+    answerer = ask.StubAnswerer(calls=[{"content": "I think"}] * 5)
+    r = ask.ask(con, "reverb delay matrix", answerer=answerer, steps=8, tokens=4000)
+    assert [s["action"] for s in r["trail"]] == ["search", "error", "error"]
+    assert r["answer"]  # answered from what the door's search found
+
+
+def test_without_the_setting_or_the_means_a_surf_is_in_lines(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from prax import models
+
+    assert surf.protocol_of(ask.StubAnswerer(calls=[])) == "lines"
+    _calls(monkeypatch)
+    assert surf.protocol_of(ask.StubAnswerer(calls=[])) == "calls"
+    assert surf.protocol_of(ask.StubAnswerer()) == "lines"  # cannot converse
+    monkeypatch.setattr(models, "settings", lambda step: {"protocol": "json"})
+    with pytest.raises(ValueError, match="lines or calls"):
+        surf.protocol_of(ask.StubAnswerer())
+
+
+def test_a_call_s_arguments_become_the_line_protocol_s() -> None:
+    from prax.answering import calls
+
+    assert calls.as_line("search", {"query": "  fdn   reverb "}) == "fdn reverb"
+    assert calls.as_line("read", {"passage": 3}) == "[3]"
+    assert calls.as_line("read", {"passage": "[3]", "words": "loss"}) == "[3] loss"
+    assert calls.as_line("read", {"passage": 3, "equation": "(2)"}) == "[3] (2)"
+    assert calls.as_line("read", {"doc": 12, "words": "tuning"}) == "doc 12 tuning"
+    assert calls.as_line("facts", {"passage": 2}) == "[2]"
+    assert calls.as_line("walk", {"entity": "apple", "type": "ingredient"}) == (
+        "apple (ingredient)"
+    )
+    assert calls.as_line("drop", {"passages": [1, "2"]}) == "[1] [2]"
+    for name, args, says in [
+        ("read", {}, "passage or a doc"),
+        ("search", {"query": " "}, "takes a query"),
+        ("facts", {"passage": "two"}, "is a number"),
+        ("fly", {}, "no tool 'fly'"),
+    ]:
+        with pytest.raises(ValueError, match=says):
+            calls.as_line(name, args)
+    if "maths" in surf.PACK_TOOLS:
+        got = calls.as_line("maths", {"op": "same", "formula": "x"})
+        assert json.loads(got) == {"op": "same", "formula": "x"}
+
+
+def test_converse_sends_tools_and_a_thinking_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from prax import models
+
+    sent: list[dict] = []
+
+    def post(url: str, body: dict, key: str | None) -> dict:
+        sent.append(body)
+        msg = {
+            "content": "",
+            "tool_calls": [_call("answer", {})],
+            "reasoning_content": "hm",
+        }
+        return {"choices": [{"message": msg}], "usage": {"prompt_tokens": 7}}
+
+    monkeypatch.setattr(models, "post_json", post)
+    rt = models.OpenAIRuntime("http://127.0.0.1:1/v1", "m", thinking="medium")
+    a = ask.LocalAnswerer(rt)
+    assert a.converses
+    msg, usage = a.converse("sys", [{"role": "user", "content": "q"}], [{"x": 1}])
+    assert msg["tool_calls"][0]["function"]["name"] == "answer"
+    assert usage == {"input_tokens": 7, "output_tokens": 0}
+    body = sent[0]
+    assert body["messages"][0] == {"role": "system", "content": "sys"}
+    assert body["tools"] == [{"x": 1}] and body["reasoning_effort"] == "medium"
+    assert body["reasoning_budget_tokens"] == ask.THINK_TOKENS
+    assert body["max_tokens"] == ask.STEP_TOKENS + ask.THINK_TOKENS
+    rt.thinking = "none"
+    a.converse("sys", [], [])
+    assert "reasoning_budget_tokens" not in sent[1]
+    assert sent[1]["max_tokens"] == ask.STEP_TOKENS

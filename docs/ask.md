@@ -56,6 +56,21 @@ limits it to passage numbers and document ids it has seen, so it cannot
 cite, read or walk to something that does not exist. Claude follows the
 same two lines without a grammar.
 
+With `steps.ask.protocol: calls` in `prax.yaml`, a step is a tool call
+instead (`prax.answering.calls`). The server offers each action as a
+function, and the model thinks as long as it needs before it calls one.
+The arguments are checked after the call: a call that does not hold,
+such as arguments that are not JSON or a passage that does not exist, is
+answered with `error: …` and costs a step. A reply without a call gets a
+reminder, and a second one ends the surf. The steps are one conversation,
+the question first and each call and its result after it, so a server
+reuses its cache of the prefix. A thinking model (`thinking:` on the
+model or the step) may think for up to `ask.THINK_TOKENS` tokens before
+each call, where the server takes `reasoning_budget_tokens` (Strata). It
+needs a server that takes `tools`: llama-server with its Jinja templates
+(on by default in recent builds) or Strata. Claude, and an answerer that
+cannot make calls, surf in lines. The default is `lines`.
+
 | Action | What it does | What comes back |
 |---|---|---|
 | `search: <words>` | the library's hybrid search again, in the model's own words | up to `passages` hits, one per document, 500 characters each, with what the graph records about each document. Documents already dropped and chunks already shown are skipped |
@@ -313,7 +328,8 @@ whose agent part you edited is left alone.
 | To change | Touch |
 |---|---|
 | what a move returns, or add one | a `do_<action>` in `prax.answering.surf` over a store read, the action in `SYSTEM` and `grammar`, a word for it in the UI's `STEP_WORDS` and the CLI's `_STEP_WORDS` |
-| how the model is told to work | `surf.SYSTEM` |
+| how the model is told to work | `surf.SYSTEM`, and `calls.SYSTEM` and the tool definitions (`calls.CORE`) for steps as tool calls |
+| a move's arguments as a tool call | `calls.as_line`, which turns them into the action's line |
 | what the answer is written from | `ask.SYSTEM`, `ask.Bundle.as_message` |
 | the budgets and their ceilings | `surf.STEPS`, `surf.reading_bounds`, `steps.ask` in `prax.yaml` |
 | which model answers | `steps.ask.model`, `PRAX_ASK` for one run |
