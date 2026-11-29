@@ -625,6 +625,18 @@ class Supervisor:
         except (urllib.error.URLError, OSError, ValueError):
             return None
         done = busy = 0.0
+        if text.lstrip().startswith("{"):  # Strata's: JSON, not Prometheus
+            try:
+                got = json.loads(text)
+                done = float((got.get("totals") or {}).get("requests") or 0)
+                live = got.get("live") or {}
+                state = live.get("state")
+                busy = float(state in ("reading", "generating")) + float(
+                    live.get("queued") or 0
+                )
+            except (ValueError, TypeError, AttributeError):
+                return None
+            return done + busy * 1e12 if busy else done
         for line in text.splitlines():
             name, _, value = line.partition(" ")
             with contextlib.suppress(ValueError):

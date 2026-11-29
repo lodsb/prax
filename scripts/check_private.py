@@ -232,7 +232,14 @@ def main() -> int:
     if kept_out:
         print(f"check_private: {len(kept_out)} ignored file(s) staged; commit refused.")
         return 1
-    data = Path(os.environ.get("PRAX_DATA_DIR") or "C:/prax-data")
+    # the host's data directory: the variable, else where prax's own
+    # hosts keep it (the Linux box since 2026-11-29, Windows before)
+    homes = [Path.home() / "prax-data", Path("C:/prax-data")]
+    data = (
+        Path(os.environ["PRAX_DATA_DIR"])
+        if os.environ.get("PRAX_DATA_DIR")
+        else next((d for d in homes if (d / "prax.yaml").exists()), homes[0])
+    )
     if not (data / "prax.yaml").exists():
         print(f"check_private: no prax.yaml in {data}; nothing to compare against")
         return 0

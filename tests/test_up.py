@@ -599,6 +599,90 @@ def test_idle_and_trim_are_read_off_run(gpu_host: Path) -> None:
         up.roles({"door": {"idle_minutes": 5}})
 
 
+def test_a_server_that_is_not_llama_server_runs_its_own_command(
+    data_dir: Path, tmp_path: Path
+) -> None:
+    """``serve.command`` (Strata): the line as given, the address from
+    ``base_url``, the card from ``run:``; llama-server's settings refused."""
+    data_dir.mkdir(parents=True, exist_ok=True)
+    exe = tmp_path / "python"
+    exe.write_bytes(b"")
+    (data_dir / config.CONFIG_NAME).write_text(
+        textwrap.dedent(
+            f"""
+            models:
+              other:
+                kind: openai
+                base_url: http://127.0.0.1:8091/v1
+                model: o
+                serve:
+                  command: [{exe.as_posix()}, server.py, --port, "{{port}}"]
+              mixed:
+                kind: openai
+                base_url: http://127.0.0.1:8092/v1
+                model: m
+                serve: {{command: [{exe.as_posix()}], slots: 2}}
+            run:
+              llama-server-other: {{model: other, group: card, needs_vram_mb: 23000}}
+            """
+        ),
+        encoding="utf-8",
+    )
+    models.reset()
+    server = up.roles()[0]
+    assert server.argv == [exe.as_posix(), "server.py", "--port", "8091"]
+    assert server.health == "http://127.0.0.1:8091/health"
+    assert server.needs_vram_mb == 23000 and server.group == "card"
+    spec = models.spec("other")
+    assert spec is not None and models.runtime(spec) is not None  # hashable
+    mixed = models.spec("mixed")
+    assert mixed is not None
+    with pytest.raises(up.UpError, match="slots is llama-server's"):
+        up.llama_argv(mixed)
+
+
+def test_strata_s_json_metrics_say_how_busy_it_is(
+    data_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Strata's /metrics is JSON: its requests so far, and a request read
+    or written now counts as always moved, as llama.cpp's in flight does."""
+    data_dir.mkdir(parents=True, exist_ok=True)
+    body = {"text": ""}
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            data = body["text"].encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *args: Any) -> None:
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        role = up.Role(
+            "llama-server-strata",
+            [PY],
+            metrics=f"http://127.0.0.1:{server.server_port}/metrics",
+        )
+        sup = up.Supervisor([role], data_dir=data_dir, say=lambda _: None)
+        body["text"] = json.dumps(
+            {"totals": {"requests": 12}, "live": {"state": "idle"}}
+        )
+        assert sup._server_activity(role) == 12.0
+        body["text"] = json.dumps(
+            {"totals": {"requests": 12}, "live": {"state": "generating", "queued": 0}}
+        )
+        assert (sup._server_activity(role) or 0) > 1e11
+        body["text"] = "llamacpp:n_decode_total 5\nllamacpp:requests_processing 0\n"
+        assert sup._server_activity(role) == 5.0
+    finally:
+        server.shutdown()
+
+
 def test_a_quiet_server_stops_and_comes_back_when_work_asks(
     data_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

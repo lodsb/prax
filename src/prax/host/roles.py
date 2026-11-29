@@ -46,7 +46,10 @@ SERVE_KEYS = (
     "extra",  # more llama-server arguments, as a list
     "cache_ram_mb",  # the prompt cache kept in RAM (``CACHE_RAM_MB``)
     "kv_type",  # the KV cache's type (``KV_TYPE``); f16 is llama.cpp's own
+    "command",  # a server that is not llama-server: its whole command line
 )
+# what a ``command`` server may say beside it: the rest are llama-server's
+COMMAND_KEYS = ("command", "metrics")
 KV_TYPE = "q8_0"
 # llama.cpp keeps prompts evicted from a slot in RAM, up to 8192 MiB by
 # default: on 2026-10-02 marker's OCR server held 10 GB for a 1.4 GB model
@@ -230,6 +233,8 @@ def llama_argv(spec: models.ModelSpec, *, binary: str | None = None) -> list[str
             f"model {spec.name!r}: unknown serve setting{_s(unknown)}"
             f" {', '.join(unknown)}; known: {', '.join(SERVE_KEYS)}"
         )
+    if serve.get("command"):
+        return command_argv(spec)
     path = model_path(spec)
     if not path.is_file():
         raise UpError(
@@ -301,6 +306,31 @@ def llama_argv(spec: models.ModelSpec, *, binary: str | None = None) -> list[str
         "--batch-size", "2048", "--ubatch-size", str(int(serve.get("ubatch", 512))),
         "--threads", threads, "--no-webui",
     ]  # fmt: skip
+
+
+def command_argv(spec: models.ModelSpec) -> list[str]:
+    """The command line of a server that is not llama-server (Strata):
+    ``serve.command`` as a list, with ``{host}`` and ``{port}`` filled in
+    from the model's ``base_url``, so the address is said once, and a word
+    that starts with ``~`` expanded. Its first word must be a file.
+    llama-server's settings mean nothing to it and are refused."""
+    serve = dict(spec.serve)
+    command = serve.get("command")
+    if not isinstance(command, (list, tuple)) or not command:
+        raise UpError(f"model {spec.name!r}: serve.command must be a list of words")
+    other = sorted(k for k in serve if k not in COMMAND_KEYS)
+    if other:
+        raise UpError(
+            f"model {spec.name!r}: serve.command runs its own server;"
+            f" {', '.join(other)} {'are' if len(other) > 1 else 'is'} llama-server's"
+        )
+    url = urlparse(spec.base_url or "")
+    host, port = url.hostname or "127.0.0.1", url.port or 8080
+    argv = [str(word).format(host=host, port=port) for word in command]
+    argv = [str(Path(w).expanduser()) if w.startswith("~") else w for w in argv]
+    if not Path(argv[0]).is_file():
+        raise UpError(f"model {spec.name!r}: serve.command: no file at {argv[0]}")
+    return argv
 
 
 def marker_role(opts: dict[str, Any], ocr: Role | None = None) -> Role:
@@ -489,9 +519,10 @@ def _served_role(name: str, opts: dict[str, Any]) -> Role:
         health=_health_of(spec.base_url or ""),
         patience=SERVER_PATIENCE,
     )
-    with contextlib.suppress(OSError):  # the model file is what it maps
-        size = model_path(spec).stat().st_size
-        served.needs_vram_mb = max(1, int(size / (1 << 20)))
+    if not dict(spec.serve).get("command"):  # else run: says (needs_vram_mb)
+        with contextlib.suppress(OSError):  # the model file is what it maps
+            size = model_path(spec).stat().st_size
+            served.needs_vram_mb = max(1, int(size / (1 << 20)))
     if dict(spec.serve).get("metrics", True) and served.health:
         served.metrics = served.health.rsplit("/health", 1)[0] + "/metrics"
     served.idle_minutes = max(0.0, float(opts.get("idle_minutes") or 0))

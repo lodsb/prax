@@ -255,7 +255,12 @@ def _spec_from(name: str, raw: dict[str, Any]) -> ModelSpec:
         price=(float(price[0]), float(price[1])) if price else None,
         paid_=None if raw.get("paid") is None else bool(raw.get("paid")),
         params=tuple(sorted((k, v) for k, v in raw.items() if k not in known)),
-        serve=tuple(sorted(serve.items())),
+        # a list (extra, command) as a tuple: the spec keys the runtime cache
+        serve=tuple(
+            sorted(
+                (k, tuple(v) if isinstance(v, list) else v) for k, v in serve.items()
+            )
+        ),
     )
 
 

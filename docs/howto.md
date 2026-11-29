@@ -3080,6 +3080,30 @@ waiting for it, the card goes back. The first ask after a while costs
 the 27B's load (about 45 s on the 4090), and the bulk passes wait for
 the 35B's load (about three minutes) when the card comes back.
 
+A chat server that is not llama-server (Strata, which keeps a big MoE's
+experts in RAM) gives its whole command line as `serve.command`.
+`{host}` and `{port}` in it are filled in from the model's `base_url`.
+llama-server's other `serve:` settings mean nothing to it and are
+refused; only `metrics` may stand beside it. There is no single GGUF to
+size it by, so `run:` says what it needs of the card:
+
+    models:
+      strata-flash:
+        kind: openai
+        base_url: http://127.0.0.1:8081/v1
+        model: qwen3.8-flash-next-iq3_s
+        thinking: none
+        serve:
+          command: [~/src/strata/.venv/bin/python, ~/src/strata/serve/server.py,
+                    --engine, strata, --config, ~/src/strata/strata-iq3_s.json,
+                    --port, "{port}"]
+    run:
+      llama-server-strata: {model: strata-flash, group: card, needs_vram_mb: 23500}
+
+Its idle count is read off Strata's JSON `/metrics` (`totals.requests`,
+and a request being read or written as in flight). A word of the command
+that starts with `~` is expanded.
+
 ### A card given back when nothing uses it
 
 A desktop's card also draws the screen and runs the games. `idle_minutes`
