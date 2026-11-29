@@ -132,7 +132,7 @@ link.
 | | Where it comes from | Default | Ceiling |
 |---|---|---|---|
 | `steps` | the composer's "steps", `prax ask --steps`, the request's `steps`, `steps.ask.steps` in `prax.yaml` | 8 | 20 (0 = one shot) |
-| `tokens` of reading | the composer's "reading", `--tokens`, `steps.ask.tokens` | 4,000 local, 16,000 Claude | the model's context less ~2,200 tokens of prompt (`n_ctx` in `prax.yaml`); 60,000 for Claude, which is a cost ceiling, not a context one |
+| `tokens` of reading | the composer's "reading", `--tokens`, `steps.ask.tokens` | 10,000 local (or the ceiling, when lower), 16,000 Claude | three quarters of the model's context less ~2,200 tokens of prompt and 700 of answer (`n_ctx` in `prax.yaml`, `surf.TOKEN_MARGIN`: the reading is counted at four characters a token, dense text is nearer three); 10,113 for a 16K slot, 22,401 for 32K; 60,000 for Claude, which is a cost ceiling, not a context one |
 
 A result is charged against the reading budget when it is shown. A
 result that would overflow the budget is cut to what is left. A search

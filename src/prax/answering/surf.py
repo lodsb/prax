@@ -62,7 +62,13 @@ TOOL_CHARS = 400  # a pack tool's argument: a derivation runs longer than a quer
 LOOK_CHARS = 60  # the words a read looks for inside a document
 OVERHEAD_TOKENS = 2200  # the system prompt, the question, the step lines, the answer
 MIN_TOKENS = 1000
-LOCAL_TOKENS = 4000  # the default reading budget of a local model
+# the default reading budget of a local model, within its ceiling: on the
+# 27B with tool calls (2026-11-29) 4,000 tokens ended most surfs before the
+# model was done; 10,000 left the steps to end them
+LOCAL_TOKENS = 10_000
+# the reading is counted at four characters a token (``Surf.spend``); dense
+# text is nearer three, so a local model's ceiling keeps a quarter spare
+TOKEN_MARGIN = 0.75
 CLAUDE_TOKENS = (16_000, 60_000)  # Claude's default and ceiling (cost, not context)
 
 Event = Callable[[dict[str, Any]], None]
@@ -101,12 +107,13 @@ Write nothing but the two lines."""
 
 
 def reading_bounds(kind: str | None, n_ctx: int) -> tuple[int, int]:
-    """A model's default and largest reading budget in tokens: what its
-    context holds beyond the prompt's overhead for a local model, a cost
-    ceiling for Claude."""
+    """A model's default and largest reading budget in tokens: for a local
+    model, what its context holds beside the prompt's overhead and the
+    answer, less ``TOKEN_MARGIN`` for the count; a cost ceiling for Claude."""
     if kind == "claude":
         return CLAUDE_TOKENS
-    top = max(MIN_TOKENS, n_ctx - OVERHEAD_TOKENS)
+    room = n_ctx - OVERHEAD_TOKENS - ask.ANSWER_TOKENS
+    top = max(MIN_TOKENS, int(room * TOKEN_MARGIN))
     return min(LOCAL_TOKENS, top), top
 
 

@@ -333,7 +333,9 @@ def test_parse_is_lenient() -> None:
 
 
 def test_reading_bounds_and_clamp(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert surf.reading_bounds("openai", 8192) == (4000, 8192 - surf.OVERHEAD_TOKENS)
+    assert surf.reading_bounds("openai", 8192) == (3969, 3969)  # (8192-2900)*.75
+    assert surf.reading_bounds("openai", 16384) == (10_000, 10113)  # the 27B's slot
+    assert surf.reading_bounds("openai", 32768) == (10_000, 22401)  # Strata
     assert surf.reading_bounds("openai", 2000) == (surf.MIN_TOKENS, surf.MIN_TOKENS)
     assert surf.reading_bounds("claude", 8192) == surf.CLAUDE_TOKENS
     a = ask.StubAnswerer()
