@@ -509,8 +509,10 @@ class OpenAIRuntime:
         stop: list[str] | None = None,
         images: Sequence[tuple[str, bytes]] = (),
         record: bool = True,
+        think_tokens: int | None = None,
     ) -> tuple[str, dict[str, int]]:
-        """``record=False`` keeps what a keyed server's call used out of
+        """``think_tokens`` caps a thinking model's reasoning, as in
+        ``converse``. ``record=False`` keeps what a keyed server's call used out of
         the ledger's accumulator, for a caller that carries the usage home
         itself (an ``Extraction``'s), as ``ClaudeRuntime.create`` has it.
         ``images`` are ``(media type, bytes)`` pairs, the order every
@@ -539,7 +541,7 @@ class OpenAIRuntime:
             body["repeat_penalty"] = repeat_penalty
         if grammar:
             body["grammar"] = grammar
-        message, usage = self._complete(body, record)
+        message, usage = self._complete(body, record, think_tokens)
         return (message.get("content") or "").strip(), usage
 
     def converse(
@@ -568,15 +570,16 @@ class OpenAIRuntime:
         }
         if repeat_penalty != 1.0:
             body["repeat_penalty"] = repeat_penalty
-        if think_tokens and self.thinking and self.thinking != "none":
-            body["reasoning_budget_tokens"] = think_tokens
-        return self._complete(body, True)
+        return self._complete(body, True, think_tokens)
 
     def _complete(
-        self, body: dict[str, Any], record: bool
+        self, body: dict[str, Any], record: bool, think_tokens: int | None = None
     ) -> tuple[dict[str, Any], dict[str, int]]:
-        """One chat completion: the thinking level added, the use of a keyed
-        server recorded, the first choice's message and the token counts."""
+        """One chat completion: the thinking level and its budget added, the
+        use of a keyed server recorded, the first choice's message and the
+        token counts."""
+        if think_tokens and self.thinking and self.thinking != "none":
+            body["reasoning_budget_tokens"] = think_tokens
         if self.thinking:
             # the OpenAI field, which Strata reads; llama-server and vLLM
             # turn a hybrid model's thinking off through its template

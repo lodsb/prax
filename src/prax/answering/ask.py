@@ -422,7 +422,7 @@ def gather(
 # were cut off mid-string at that (2026-10-02). The step's grammar bounds
 # its length, so this only has to let a whole one through
 STEP_TOKENS = 400
-THINK_TOKENS = 2000  # what a thinking model may think before a step's call
+THINK_TOKENS = 2000  # what a thinking model may think before a call or the answer
 
 
 class Answerer(Protocol):
@@ -479,13 +479,25 @@ class LocalAnswerer:
             usage["cut"] = 1
             return text, usage
 
+    def _think(self) -> int:
+        """What a thinking model may think before a step's call or the
+        answer, on top of their own tokens; 0 for a model that does not."""
+        thinking = getattr(self.runtime, "thinking", None)
+        return THINK_TOKENS if thinking and thinking != "none" else 0
+
     def _answer(self, bundle: Bundle) -> tuple[str, dict[str, int]]:
+        # a thinking model's reasoning counts against max_tokens: without
+        # its own budget it spent the answer's 700 and wrote nothing (21 of
+        # 30 answers empty, Strata at high, 2026-11-30)
+        think = self._think()
+        extra: dict[str, Any] = {"think_tokens": think} if think else {}
         return self.runtime.chat(
             bundle.system,
             bundle.as_message(),
-            max_tokens=bundle.answer_tokens(self.max_tokens),
+            max_tokens=bundle.answer_tokens(self.max_tokens) + think,
             temperature=self.temperature,
             repeat_penalty=self.repeat_penalty,
+            **extra,
         )
 
     def step(
@@ -513,8 +525,7 @@ class LocalAnswerer:
     ) -> tuple[dict[str, Any], dict[str, int]]:
         """A surf step as a tool call: a thinking model gets ``THINK_TOKENS``
         to think in on top of the step's own."""
-        thinking = getattr(self.runtime, "thinking", None)
-        think = THINK_TOKENS if thinking and thinking != "none" else 0
+        think = self._think()
         got: tuple[dict[str, Any], dict[str, int]] = self.runtime.converse(  # type: ignore[attr-defined]
             system,
             messages,

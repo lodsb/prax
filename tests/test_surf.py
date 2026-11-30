@@ -785,3 +785,33 @@ def test_converse_sends_tools_and_a_thinking_budget(
     a.converse("sys", [], [])
     assert "reasoning_budget_tokens" not in sent[1]
     assert sent[1]["max_tokens"] == ask.STEP_TOKENS
+
+
+def test_a_thinking_model_s_answer_has_room_to_think(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The answer gets THINK_TOKENS on top of its own: Strata at high spent
+    the 700 thinking and wrote nothing (2026-11-30)."""
+    from types import SimpleNamespace
+
+    from prax import models
+
+    sent: list[dict] = []
+
+    def post(url: str, body: dict, key: str | None) -> dict:
+        sent.append(body)
+        return {"choices": [{"message": {"content": "It is [1]."}}], "usage": {}}
+
+    monkeypatch.setattr(models, "post_json", post)
+    bundle = SimpleNamespace(
+        system="sys", as_message=lambda: "q", answer_tokens=lambda n: n
+    )
+    rt = models.OpenAIRuntime("http://127.0.0.1:1/v1", "m", thinking="high")
+    text, _ = ask.LocalAnswerer(rt).answer(bundle)  # type: ignore[arg-type]
+    assert text == "It is [1]."
+    assert sent[0]["max_tokens"] == ask.ANSWER_TOKENS + ask.THINK_TOKENS
+    assert sent[0]["reasoning_budget_tokens"] == ask.THINK_TOKENS
+    rt.thinking = "none"
+    ask.LocalAnswerer(rt).answer(bundle)  # type: ignore[arg-type]
+    assert sent[1]["max_tokens"] == ask.ANSWER_TOKENS
+    assert "reasoning_budget_tokens" not in sent[1]
