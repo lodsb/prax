@@ -46,7 +46,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from prax import config
+from prax import catalog, config
 from prax.host import hostinfo, readers
 
 # the roles and the processes, from where they are defined: a caller may
@@ -215,6 +215,7 @@ class Supervisor:
         self.jobs: dict[str, _JobObject] = {}  # Windows: one per role, its tree
         self.paused.update(r.name for r in roles_ if r.on_demand)
         self._drift_said: set[str] = set()  # said once a run, at its first start
+        self._problems_said: set[str] = set()  # the catalog's, each said once
         self.log = logging.getLogger("prax.up")
         self._threads: list[threading.Thread] = []
 
@@ -224,6 +225,19 @@ class Supervisor:
         self.log.info(text)
         if self.say:
             self.say(f"{time.strftime('%H:%M:%S')} {text}")
+
+    def _say_problems(self) -> None:
+        """What prax.yaml says that cannot work (``catalog.problems``), each
+        said once a run: a step whose model no role serves waits for
+        nothing, and nothing else would tell."""
+        try:
+            problems = catalog.current().problems
+        except Exception as exc:  # noqa: BLE001 - the roles' own build says more
+            problems = (f"does not read: {exc}",)
+        for p in problems:
+            if p not in self._problems_said:
+                self._problems_said.add(p)
+                self._say(f"prax.yaml: {p}")
 
     def _set(self, name: str, **fields: Any) -> None:
         with self.lock:
@@ -358,6 +372,7 @@ class Supervisor:
         except Exception as exc:  # noqa: BLE001 - the old command still runs
             self._say(f"{role.name}: starts as before; prax.yaml does not build: {exc}")
             return role
+        self._say_problems()
         new = fresh.get(role.name)
         if new is None or new == role:
             return role
@@ -1092,6 +1107,7 @@ class Supervisor:
                     signal.signal(getattr(signal, name), on_signal)
         names = ", ".join(r.name for r in self.roles)
         self._say(f"prax up: {names} (pid {os.getpid()}, store {self.data_dir})")
+        self._say_problems()
         self._threads = [
             threading.Thread(
                 target=self._keep, args=(r,), name=f"up-{r.name}", daemon=True

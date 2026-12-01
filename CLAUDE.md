@@ -398,7 +398,7 @@ reference `docs/ask.md`.
 
 - The layout (the engineering pass of 2026-09-28). The top of `prax`
   holds the foundations and the protocol the invariants name: `config`,
-  `models`, `client`, `work`, `worker`, `mcp_server`, `evaluation`
+  `models`, `catalog`, `client`, `work`, `worker`, `mcp_server`, `evaluation`
   for the scripts, and `errors`: `NotFound`, the miss a caller is meant
   to see (`store.NotFound`). The door answers it 404 and a `ValueError`
   400 in one place (`prax.api`); a route catches only to mean another
@@ -564,6 +564,11 @@ reference `docs/ask.md`.
   overrides it for one run. A key no reader names is refused at
   start (`config.KEYS`, `config.check`). Environment-only: the data directory, the
   config path, the token, the door's address, and the per-run switches.
+  Which role serves a model, what a model is for (chat, rerank, ocr), which
+  models a question may be asked of and which may think are answered once,
+  by `prax.catalog` (`catalog.current()`, plan item AY), never again from
+  the raw `models:` and `run:` sections; it also names what the file says
+  that cannot work (`problems`), which `prax up` logs.
 - A worker holds the configuration and the code it started with. It
   stops after five passes that fail the same way, so `prax up` starts
   one that has read the current `prax.yaml` — a worker that predates a

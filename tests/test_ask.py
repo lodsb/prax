@@ -414,32 +414,21 @@ def test_a_surfed_open_answer_comes_even_from_an_empty_search(
     assert "trail" in opened
 
 
-def test_the_ask_menu_leaves_out_a_model_served_for_ocr(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_the_ask_menu_leaves_out_a_model_served_for_ocr(data_dir: Path) -> None:
     """A model ``run:`` serves for marker's OCR is no answerer; a chat
     server's model stays on offer."""
-    from prax import config, models
-
-    run = {
-        "llama-server": {"model": "chat"},
-        "llama-server-b": {"model": "other"},
-        "ocr-server": {"model": "ocr"},
-        "marker": {},
-    }
-    real = config.setting
-    monkeypatch.setattr(
-        config, "setting", lambda k, *a, **kw: run if k == "run" else real(k, *a, **kw)
-    )
-    monkeypatch.setattr(
-        models,
-        "describe",
-        lambda step: {
-            "model": "none",
-            "runtime": None,
-            "models": ["chat", "other", "ocr"],
-            "error": None,
-        },
+    data_dir.mkdir(parents=True, exist_ok=True)
+    (data_dir / "prax.yaml").write_text(
+        "models:\n"
+        "  chat: {kind: openai, base_url: 'http://127.0.0.1:8085/v1', model: a}\n"
+        "  other: {kind: openai, base_url: 'http://127.0.0.1:8086/v1', model: b}\n"
+        "  ocr: {kind: openai, base_url: 'http://127.0.0.1:8087/v1', model: c}\n"
+        "run:\n"
+        "  llama-server: {model: chat}\n"
+        "  llama-server-b: {model: other}\n"
+        "  ocr-server: {model: ocr}\n"
+        "  marker: {}\n",
+        encoding="utf-8",
     )
     assert ask.describe()["models"] == ["chat", "other"]
 

@@ -34,7 +34,7 @@ import time
 from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
-from prax import config, models, packs, store
+from prax import catalog, config, models, packs, store
 from prax.graph import extraction
 from prax.ml import pricing
 from prax.text import markup
@@ -738,7 +738,8 @@ def describe() -> dict[str, Any]:
     from prax.answering import surf
 
     d = models.describe("ask")
-    d["models"] = [n for n in d["models"] if n not in _served_otherwise()]
+    # what the file serves for OCR or reranking answers no question
+    d["models"] = catalog.current().answerers()
     opts = models.settings("ask")
     reading: dict[str, dict[str, int]] = {}
     thinks: list[str] = []
@@ -758,21 +759,6 @@ def describe() -> dict[str, Any]:
         "steps": {"default": default_steps(), "max": surf.MAX_STEPS},
         "reading": reading,
         "thinks": thinks,  # the models a question may ask to think
-    }
-
-
-def _served_otherwise() -> set[str]:
-    """The models ``run:`` serves for something other than chat (marker's
-    OCR server, the reranker): no answerer, so not offered for an ask."""
-    from prax.host import roles
-
-    run = config.setting("run") or {}
-    if not isinstance(run, dict):
-        return set()
-    return {
-        str(opts["model"])
-        for name, opts in run.items()
-        if isinstance(opts, dict) and opts.get("model") and not roles.is_chat(name)
     }
 
 

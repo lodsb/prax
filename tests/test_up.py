@@ -1002,6 +1002,28 @@ def test_a_role_starts_with_its_command_as_prax_yaml_says_now(
     assert up.Supervisor([old], data_dir=data_dir)._current(old) is old
 
 
+def test_the_supervisor_says_what_prax_yaml_cannot_do(data_dir: Path) -> None:
+    """A step whose model no role serves waits for nothing; the supervisor
+    says so once, at its start and when a role reads the file again."""
+    data_dir.mkdir(parents=True, exist_ok=True)
+    (data_dir / config.CONFIG_NAME).write_text(
+        "models:\n"
+        "  lone: {kind: openai, base_url: 'http://127.0.0.1:8089/v1', model: l,"
+        " serve: {path: /m/lone.gguf}}\n"
+        "steps:\n  extract: {model: lone}\n",
+        encoding="utf-8",
+    )
+    said: list[str] = []
+    role = up.Role("door", ["door"])
+    sup = up.Supervisor(
+        [role], data_dir=data_dir, say=said.append, rebuild=lambda: [role]
+    )
+    sup._say_problems()
+    sup._current(role)
+    hits = [line for line in said if "steps.extract: 'lone'" in line]
+    assert len(hits) == 1 and "prax.yaml:" in hits[0]
+
+
 def test_a_person_s_swap_is_not_the_plan_s_to_end(
     data_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

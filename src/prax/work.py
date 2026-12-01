@@ -42,7 +42,7 @@ import time
 from collections.abc import Iterator
 from typing import Any
 
-from prax import models, steps, store
+from prax import catalog, models, steps, store
 from prax.host import readers
 from prax.steps import READING_STEPS, STEPS, WATCHED_STEPS
 from prax.steps.leases import (  # noqa: F401 - the table's names, as callers knew them
@@ -188,30 +188,12 @@ def want(step: str, items: list[int] | None = None) -> None:
 
 def role_of_step(step: str) -> str | None:
     """The role of ``prax up`` that serves ``step``'s model on this host
-    (``step@model``: that model's), or None: the role whose ``run`` entry
-    names that model, or serves another at the same address. A step may
-    name an entry the host does not serve right now while the server on
-    its address does (a model under trial, stage AK); its work still
-    waits for that server."""
+    (``step@model``: that model's), or None (``catalog.role_of_step``). A
+    step may name an entry the host does not serve right now while the
+    server on its address does (a model under trial, stage AK); its work
+    still waits for that server."""
     with contextlib.suppress(Exception):  # a step off, a file unreadable
-        step, _, named = step.partition("@")
-        spec = models.spec(named) if named else models.resolve(step)
-        if spec is None:
-            return None
-        from prax.host import roles
-
-        run = models.load().get("run") or {}
-        for role in roles.ordered(run):
-            if not (roles.is_chat(role) or role == "reranker"):
-                continue
-            served = (run.get(role) or {}).get("model")
-            if not served:
-                continue
-            if served == spec.name:
-                return role
-            other = models.spec(str(served))
-            if other is not None and models.same_server(other.base_url, spec.base_url):
-                return role
+        return catalog.current().role_of_step(step)
     return None
 
 

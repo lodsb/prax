@@ -10,7 +10,6 @@ from __future__ import annotations
 import contextlib
 import logging
 import os
-import re
 import shutil
 import sys
 from dataclasses import dataclass, field
@@ -19,13 +18,9 @@ from typing import Any
 from urllib.parse import urlparse
 
 from prax import config, models
+from prax.catalog import ROLES, is_chat, ordered
 from prax.host import readers
 
-# the start order; the stop order is the reverse. A reranker is a second
-# llama-server with a cross-encoder (serve: {reranker: true} on its model);
-# marker is marker's own server, the PDF-to-LaTeX reading (howto 3h), and
-# ocr-server the llama-server of its OCR model, its companion
-ROLES = ("llama-server", "reranker", "ocr-server", "marker", "door", "worker")
 # what marker's models want of the card, its OCR server's share included
 MARKER_VRAM_MB = readers.MARKER.alone().vram_mb or 5000
 MARKER_PORT = 8765
@@ -94,32 +89,10 @@ ROLE_KEYS = {
     ),
 }
 SWAP_WHEN = ("ask", "auto")  # who starts a swap: a person, or the supervisor
-# a second chat server is ``llama-server-<name>`` (stage AK's split: the
-# 27B for ask beside the 35B for the bulk passes, one card between them)
-_CHAT = re.compile(r"^llama-server-[a-z0-9][a-z0-9-]*$")
-
-
-def is_chat(name: str) -> bool:
-    """Whether ``name`` is a chat server's role: ``llama-server`` or one
-    of the further ones, ``llama-server-<name>``."""
-    return name == "llama-server" or bool(_CHAT.match(name))
 
 
 def role_keys(name: str) -> tuple[str, ...]:
     return ROLE_KEYS["llama-server" if is_chat(name) else name]
-
-
-def ordered(names: Any) -> list[str]:
-    """``run:``'s roles in start order: the further chat servers right
-    after ``llama-server``, by name."""
-    extra = sorted(n for n in names if is_chat(n) and n != "llama-server")
-    out: list[str] = []
-    for name in ROLES:
-        if name in names:
-            out.append(name)
-        if name == "llama-server":
-            out += extra
-    return out
 
 
 def _s(items: list[Any]) -> str:
