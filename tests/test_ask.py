@@ -442,3 +442,35 @@ def test_the_ask_menu_leaves_out_a_model_served_for_ocr(
         },
     )
     assert ask.describe()["models"] == ["chat", "other"]
+
+
+def test_an_ask_waits_for_its_model_s_server(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The door waits for the ask's server, wanting its role meanwhile,
+    and says once what it waits for; past ``ASK_WAIT_SECONDS`` it gives
+    up. A model that is no server of the host's does not wait."""
+    from prax import models, work
+    from prax.api import ask as api_ask
+
+    spec = models.ModelSpec(
+        name="m", kind="openai", base_url="http://127.0.0.1:1/v1", model="m"
+    )
+    monkeypatch.setattr(models, "spec", lambda name: spec)
+    monkeypatch.setattr(api_ask, "ASK_WAIT_STEP", 0.01)
+    wanted: list[str] = []
+    monkeypatch.setattr(work, "want", lambda step, items=None: wanted.append(step))
+    answers = iter([False, False, True])
+    monkeypatch.setattr(
+        models, "ready", lambda s, fresh=10.0: {"ok": next(answers, True)}
+    )
+    said: list[str] = []
+    monkeypatch.setattr(api_ask, "ASK_WAIT_SECONDS", 5.0)
+    assert api_ask._wait_for_server("m", said.append)
+    assert wanted == ["ask@m", "ask@m"] and len(said) == 1
+    monkeypatch.setattr(api_ask, "ASK_WAIT_SECONDS", 0.05)
+    monkeypatch.setattr(models, "ready", lambda s, fresh=10.0: {"ok": False})
+    assert not api_ask._wait_for_server("m")
+    claude = models.ModelSpec(name="c", kind="claude", model="x")
+    monkeypatch.setattr(models, "spec", lambda name: claude)
+    assert api_ask._wait_for_server("c")

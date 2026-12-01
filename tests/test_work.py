@@ -1867,7 +1867,9 @@ def test_do_it_now_stands_until_its_work_is_done(
     nothing of it waits, and says whether an ask holds the card (stage
     AI). Unknown roles and actions are refused."""
     monkeypatch.setattr(work, "_now", {})
-    monkeypatch.setattr(work, "_asks", {"running": 0, "ended": float("-inf")})
+    monkeypatch.setattr(
+        work, "_asks", {"running": 0, "ended": float("-inf"), "role": None}
+    )
     pdf = client.post(
         "/ingest/file",
         files={"file": ("scan.pdf", b"%PDF-1.4 fake", "application/pdf")},
@@ -2026,3 +2028,31 @@ def test_a_bad_setting_defers_the_parse_and_fails_no_document(
     out = step_parse.do_parse(FakeDoor(), items, log_=lines.append)  # type: ignore[arg-type]
     assert out == [{"doc_id": 1, "defer": True}, {"doc_id": 2, "defer": True}]
     assert any("parse.comments" in line for line in lines)
+
+
+def test_an_ask_of_a_chosen_model_is_demand_for_and_held_by_its_role(
+    con: Any, monkeypatch: pytest.MonkeyPatch, data_dir: Path
+) -> None:
+    """An ask of a model a person chose (not the ask step's) wants the role
+    serving that model, as an ask, and holds the card for it while it
+    answers (2026-11-30: an ask on the 27B failed while Strata held the
+    card, and Strata's asks counted for the 27B)."""
+    (data_dir / "prax.yaml").write_text(
+        "models:\n"
+        "  big: {kind: openai, base_url: 'http://127.0.0.1:8085/v1', model: q}\n"
+        "  other: {kind: openai, base_url: 'http://127.0.0.1:8086/v1', model: r}\n"
+        "steps:\n  ask: {model: big}\n"
+        "run:\n  llama-server: {model: big}\n  llama-server-b: {model: other}\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(work, "_wanted", {})
+    monkeypatch.setattr(
+        work, "_asks", {"running": 0, "ended": float("-inf"), "role": None}
+    )
+    assert work.role_of_step("ask@other") == "llama-server-b"
+    work.want("ask@other")
+    assert work.wanted_steps() == {("llama-server-b", "ask"): 1}
+    assert work.ask_role() == "llama-server"  # no ask holds: the step's
+    with work.asking("other"):
+        assert work.ask_holds() and work.ask_role() == "llama-server-b"
+    assert work.ask_role() == "llama-server-b"  # held a while after

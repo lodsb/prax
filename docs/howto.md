@@ -2980,6 +2980,7 @@ there.
     prax up -d               # detached: survives this terminal
     prax up --status
     prax up --restart door   # after a code change; --restart all
+    prax up --restart llama-server   # after a change to its model's serve: block
     prax up --stop llama-server   # that one stays stopped: the card free for a while
     prax up --start marker        # a role declared on_demand starts only when asked
     prax up --start llama-server  # and back (a --restart of a stopped role starts it too)
@@ -3021,7 +3022,26 @@ does not, the holders stop, the borrower starts, and the group goes
 back when the door reports no work left for the borrower
 (`GET /work/demand`, the reading requests nobody has taken) and stays
 quiet for ninety seconds. `back_when: never` (the `--swap` of the UI
-offers it) leaves it until asked.
+offers it) leaves it until asked. A swap a person asks for is not the
+plan's to undo: only `--unswap`, the end of its work, or a person's
+"do it now" for the role it was taken from gives the card back. A
+`--start` of a role whose group is held where it does not fit is the
+same swap; it never starts a second server on a full card.
+
+A role reads its command from `prax.yaml` again each time it starts, so
+`--restart llama-server` (or a swap that starts it) brings a change to
+its model's `serve:` block (`thinking: true`, the slots) with it. A file
+that does not build leaves the old command running and says so in
+`logs/up.log`. A role added to or removed from `run:` still needs the
+supervisor restarted (`systemctl --user restart prax`, or `prax up
+--stop` and `prax up`).
+
+An ask waits up to five minutes for its model's server when it is not
+up (swapped off the card, or stopped for being quiet), asking for it
+meanwhile; the ask page shows that it waits. It is demand for the role
+serving the model the question chose, not only the ask step's, and an
+ask keeps the card for that role while it answers. A swap a person asked
+for still wins: the ask then waits and says the model was not there.
 
 `swap: auto` on a role lets the supervisor take the card for it by
 itself, when the door's plan says its work goes next (`GET /work/plan`,

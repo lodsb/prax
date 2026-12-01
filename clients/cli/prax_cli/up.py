@@ -286,7 +286,7 @@ def up(a: Any) -> int:
         say = out.say if sys.stdout is not None else None
         if say:
             out.hint(f"store {data_dir} · ctrl-c stops everything in order")
-        return up.Supervisor(roles, data_dir=data_dir, say=say).run()
+        return up.Supervisor(roles, data_dir=data_dir, say=say, rebuild=up.roles).run()
     except (up.UpError, config.ConfigError) as exc:
         out.fail(str(exc))
         return 2

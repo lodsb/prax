@@ -272,7 +272,9 @@ class Tray:
             if up.running_pid(self.data_dir) is not None:
                 raise up.UpError("prax up is already running; prax tray attaches to it")
             up.attach_log(self.data_dir)
-            self.supervisor = up.Supervisor(roles, data_dir=self.data_dir)
+            self.supervisor = up.Supervisor(
+                roles, data_dir=self.data_dir, rebuild=up.roles
+            )
             # the supervisor's own handlers cannot be set from its thread:
             # a SIGTERM (launchd, systemd, a kill) or ctrl-c reaches this
             # one, which asks it to stop everything in order

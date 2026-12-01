@@ -87,7 +87,9 @@ def test_each_step_waits_for_the_server_of_its_model(split_host: Path) -> None:
 def test_an_ask_that_found_no_server_holds_nothing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(work, "_asks", {"running": 0, "ended": float("-inf")})
+    monkeypatch.setattr(
+        work, "_asks", {"running": 0, "ended": float("-inf"), "role": None}
+    )
     with pytest.raises(models.ServerNotReady), work.asking():
         raise models.ServerNotReady("loading")
     assert not work.ask_holds()  # its role must be free to take the card

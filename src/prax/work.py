@@ -178,20 +178,24 @@ RATE_HOURS = 3  # the window a queue's rate is measured over
 def want(step: str, items: list[int] | None = None) -> None:
     """Work of ``step`` waited for a model server that was not there (a
     worker's "not yet", an ask that found it gone): it counts as demand
-    for the role that serves the step's model for ``DEFER_SECONDS``."""
+    for the role that serves the step's model for ``DEFER_SECONDS``.
+    ``step@model`` names the model where it is not the step's own (an ask
+    of the model a person chose, ``role_of_step``)."""
     until = time.monotonic() + DEFER_SECONDS
     for i in items or [0]:
         _wanted[(step, int(i))] = until
 
 
 def role_of_step(step: str) -> str | None:
-    """The role of ``prax up`` that serves ``step``'s model on this host,
-    or None: the role whose ``run`` entry names that model, or serves
-    another at the same address. A step may name an entry the host does
-    not serve right now while the server on its address does (a model
-    under trial, stage AK); its work still waits for that server."""
+    """The role of ``prax up`` that serves ``step``'s model on this host
+    (``step@model``: that model's), or None: the role whose ``run`` entry
+    names that model, or serves another at the same address. A step may
+    name an entry the host does not serve right now while the server on
+    its address does (a model under trial, stage AK); its work still
+    waits for that server."""
     with contextlib.suppress(Exception):  # a step off, a file unreadable
-        spec = models.resolve(step)
+        step, _, named = step.partition("@")
+        spec = models.spec(named) if named else models.resolve(step)
         if spec is None:
             return None
         from prax.host import roles
@@ -221,7 +225,8 @@ def wanted_steps() -> dict[tuple[str, str], int]:
             continue
         role = role_of_step(step)
         if role:
-            out[(role, step)] = out.get((role, step), 0) + 1
+            key = (role, step.partition("@")[0])  # an ask of a chosen model is an ask
+            out[key] = out.get(key, 0) + 1
     return out
 
 
@@ -237,17 +242,21 @@ def wanted_roles() -> dict[str, int]:
 # keeps the card where it is: a swap never interrupts a streaming answer,
 # nor the next question of the same person (stage AI)
 ASK_HOLD_SECONDS = 300.0
-_asks = {"running": 0, "ended": float("-inf")}
+_asks: dict[str, Any] = {"running": 0, "ended": float("-inf"), "role": None}
 _asks_lock = threading.Lock()
 
 
 @contextlib.contextmanager
-def asking() -> Iterator[None]:
+def asking(model: str | None = None) -> Iterator[None]:
     """Around an answer's generation (``POST /ask``). An ask that found its
     server not there answered nothing, so it holds nothing afterwards:
-    its role must be free to take the card (stage AK's split)."""
+    its role must be free to take the card (stage AK's split). ``model``
+    is the one a person chose, when not the ask step's: the card is held
+    for its role (``ask_role``)."""
+    role = role_of_step(f"ask@{model}") if model else None
     with _asks_lock:
         _asks["running"] += 1
+        _asks["role"] = role
     answered = True
     try:
         yield
@@ -262,9 +271,12 @@ def asking() -> Iterator[None]:
 
 
 def ask_role() -> str | None:
-    """The role that serves the ``ask`` step's model: the one an ask holds
-    the card for, and the one a swap may still go to while it holds."""
-    return role_of_step("ask")
+    """The role that serves the model of the last ask while it holds the
+    card (the ``ask`` step's, or the one a person chose): the one an ask
+    holds the card for, and the one a swap may still go to while it holds."""
+    with _asks_lock:
+        chosen = _asks["role"]
+    return (chosen if ask_holds() else None) or role_of_step("ask")
 
 
 def ask_holds() -> bool:

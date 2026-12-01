@@ -143,8 +143,14 @@ class Supervisor:
         stable: float = STABLE_SECONDS,
         grace: float = STOP_GRACE,
         cwd: Path | None = None,
+        rebuild: Callable[[], list[Role]] | None = None,
     ) -> None:
         self.roles = roles_
+        # the roles as prax.yaml says now (``roles.roles``): a role starts
+        # with the command the file gives at its start, not at the
+        # supervisor's (2026-11-30: a model's serve.thinking reached its
+        # server only through a restart of the whole supervisor)
+        self.rebuild = rebuild
         self.data_dir = data_dir
         self.logs = logs_dir(data_dir)
         self.run_dir = run_dir(data_dir)
@@ -339,6 +345,28 @@ class Supervisor:
         self._say(f"{role.name}: started (pid {proc.pid})")
         return proc
 
+    def _current(self, role: Role) -> Role:
+        """The role as ``prax.yaml`` says now, for its next start: its
+        command, environment and what it needs, read again. A file that no
+        longer builds keeps the role as it was, said once; a role the file
+        no longer names keeps its old command (adding or removing a role
+        is a restart of the supervisor)."""
+        if self.rebuild is None:
+            return role
+        try:
+            fresh = {r.name: r for r in self.rebuild()}
+        except Exception as exc:  # noqa: BLE001 - the old command still runs
+            self._say(f"{role.name}: starts as before; prax.yaml does not build: {exc}")
+            return role
+        new = fresh.get(role.name)
+        if new is None or new == role:
+            return role
+        if (new.argv, new.env) != (role.argv, role.env):
+            self._say(f"{role.name}: starts with its command as prax.yaml says now")
+        with self.lock:
+            self.roles = [new if r.name == role.name else r for r in self.roles]
+        return new
+
     def _keep(self, role: Role) -> None:
         failures = 0
         while not self.stopping.is_set():
@@ -352,6 +380,7 @@ class Supervisor:
             self._gate(role)
             if self.stopping.is_set():
                 break
+            role = self._current(role)
             proc = self._start(role)
             began = time.monotonic()
             if proc is not None:
@@ -444,6 +473,7 @@ class Supervisor:
                 str(what.get("to") or ""),
                 str(what.get("back_when") or "idle"),
                 why="asked for",
+                person=True,
             )
         elif cmd == "unswap":
             groups = (
@@ -522,8 +552,15 @@ class Supervisor:
 
     def _start_roles(self, names: list[str]) -> None:
         for one in names:
-            if one not in self.state:
+            role = next((r for r in self.roles if r.name == one), None)
+            if role is None:
                 self._say(f"no role named {one}")
+            elif one in self.paused and self._crowded(role):
+                # it does not fit beside the group's holder: a start is a
+                # swap (2026-11-29: Strata started beside the 27B and
+                # crashed five times on the full card)
+                self._say(f"{one}: asked to start; its group is held, so a swap")
+                self._swap(one, "idle", why="asked to start", person=True)
             elif one in self.paused:
                 self._say(f"{one}: asked to start")
                 self._release(one)
@@ -785,10 +822,14 @@ class Supervisor:
         )
         return commit_free - need >= reserve
 
-    def _swap(self, to: str, back_when: str = "idle", why: str = "") -> None:
+    def _swap(
+        self, to: str, back_when: str = "idle", why: str = "", *, person: bool = False
+    ) -> None:
         """Give the group's resource to ``to``: the members that hold it
         stop (unless it fits beside them), and go back when the door says
-        no work is left for the borrower (``idle``) or never."""
+        no work is left for the borrower (``idle``) or never. A ``person``'s
+        loan is not the plan's to end: only a person's "do it now" or
+        ``--unswap`` does (``_follow_plan``)."""
         role = next((r for r in self.roles if r.name == to), None)
         if role is not None and role.companion_of in self.state:
             to = str(role.companion_of)  # a companion moves with its role
@@ -817,6 +858,7 @@ class Supervisor:
             "since": _now(),
             "fits": fits,
             "quiet_since": None,
+            "person": person,
         }
         for one in party:  # the borrower and its companions
             self._lend_to(one)
@@ -989,6 +1031,8 @@ class Supervisor:
             if name in self.held:
                 continue  # a person stopped it; the plan waits for --start
             loan = self.groups.get(role.group)
+            if loan is not None and loan.get("person") and name not in self.now:
+                continue  # a person gave the card; the plan waits for --unswap
             if loan is None:
                 if name in self.paused:
                     self._swap(

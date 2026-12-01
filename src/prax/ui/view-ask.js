@@ -304,6 +304,9 @@ async function viewAsk(p) {
             const s = e.step;
             turn.pending = s.action === "answer" ? `${backend} has read enough…` : `${backend} is looking…`;
             repaint();
+          } else if (e.event === "waiting") {
+            turn.pending = e.detail;  // its model's server is being loaded
+            repaint();
           } else if (e.event === "answering") {
             turn.pending = `${backend} is writing the answer from ${e.passages} passage${e.passages === 1 ? "" : "s"}…`;
             repaint();

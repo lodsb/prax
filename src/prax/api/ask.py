@@ -7,6 +7,7 @@ import contextvars
 import json
 import queue
 import threading
+import time
 from collections.abc import AsyncIterator
 from typing import Annotated, Any
 
@@ -24,6 +25,11 @@ from prax.ml import budget
 from ._base import AtMost, _con
 
 router = APIRouter()
+
+# how long an ask waits for its model's server to come up (a swap back on
+# the card, a load after an idle stop) before it says so and gives up
+ASK_WAIT_SECONDS = 300.0
+ASK_WAIT_STEP = 5.0
 
 
 # ------------------------------------------------------------------- ask
@@ -111,17 +117,56 @@ def ask(req: AskReq, request: Request) -> Any:
         "mode": req.mode,
         "tools": req.tools,
     }
+    model = req.backend if answerer is not None and req.backend else None
     if not req.stream:
         try:
-            with work.asking():
+            if answerer is not None and not _wait_for_server(model):
+                raise models.ServerNotReady(f"waited {ASK_WAIT_SECONDS:.0f} s")
+            with work.asking(model):
                 out = ask_mod.ask(con, req.question, **kw)
             _note_ask(con, out)
             return out
         except models.ServerNotReady as exc:
-            raise HTTPException(503, _asked_for_server(exc)) from exc
+            raise HTTPException(503, _asked_for_server(exc, model)) from exc
         except RuntimeError as exc:
             raise HTTPException(503, str(exc)) from exc
-    return _ask_stream(req.question, kw)
+    return _ask_stream(req.question, kw, model)
+
+
+def _wait_for_server(
+    model: str | None,
+    say: Any = None,
+    stop: threading.Event | None = None,
+) -> bool:
+    """Whether the server of the ask's model (``model``, or the ask step's)
+    answers, waiting up to ``ASK_WAIT_SECONDS`` for it: while it waits the
+    ask counts as demand for its role (``work.want``), which is what brings
+    a server back that was swapped off the card or stopped for quiet.
+    ``say`` hears what it waits for. A model that is not a server of this
+    host's (Claude) does not wait."""
+    try:
+        spec = models.spec(model) if model else models.resolve("ask")
+    except (config.ConfigError, ValueError):
+        return True  # the ask itself says what is wrong
+    if spec is None or spec.kind != "openai":
+        return True
+    deadline = time.monotonic() + ASK_WAIT_SECONDS
+    stop = stop or threading.Event()  # nobody to stop it: the wait's clock
+    said = False
+    while True:
+        if models.ready(spec, fresh=0.0).get("ok"):
+            return True
+        work.want(f"ask@{spec.name}")
+        if time.monotonic() >= deadline:
+            return False
+        if say is not None and not said:
+            say(
+                f"{spec.name} is not loaded; it has been asked for"
+                " (a load takes minutes)"
+            )
+            said = True
+        if stop.wait(ASK_WAIT_STEP):
+            return False
 
 
 def _reader_may_not_pay(backend: str | None) -> bool:
@@ -137,11 +182,11 @@ def _reader_may_not_pay(backend: str | None) -> bool:
     return spec is None or bool(spec.paid)
 
 
-def _asked_for_server(exc: Exception) -> str:
+def _asked_for_server(exc: Exception, model: str | None = None) -> str:
     """The model server was not there (loading, or unloaded after an idle
     while): say so, and count the question as work waiting for it, which
     is what brings an unloaded server back (``work.want``)."""
-    work.want("ask")
+    work.want(f"ask@{model}" if model else "ask")
     return (
         f"the model is not loaded yet ({exc}); it has been asked for, and a"
         " load takes a few minutes: ask again then"
@@ -159,7 +204,9 @@ def _note_ask(con: Any, out: dict[str, Any]) -> None:
         budget.note(con, "ask", out["usage"])
 
 
-def _ask_stream(question: str, kw: dict[str, Any]) -> StreamingResponse:
+def _ask_stream(
+    question: str, kw: dict[str, Any], model: str | None = None
+) -> StreamingResponse:
     """The surf on its own thread with its own connection, each event
     handed to the response as a line. A client that goes away stops the
     surf at its next step (the response's ``finally`` sets ``stop``; the
@@ -170,13 +217,19 @@ def _ask_stream(question: str, kw: dict[str, Any]) -> StreamingResponse:
     def run() -> None:
         con = store.connect()
         try:
-            with work.asking():
+            if kw.get("answerer") is not None and not _wait_for_server(
+                model,
+                lambda text: events.put({"event": "waiting", "detail": text}),
+                stop,
+            ):
+                raise models.ServerNotReady(f"waited {ASK_WAIT_SECONDS:.0f} s")
+            with work.asking(model):
                 result = ask_mod.ask(
                     con, question, on_event=events.put, stop=stop, **kw
                 )
             events.put({"event": "answer", "result": result})
         except models.ServerNotReady as exc:
-            events.put({"event": "error", "detail": _asked_for_server(exc)})
+            events.put({"event": "error", "detail": _asked_for_server(exc, model)})
         except Exception as exc:  # noqa: BLE001 - the client gets the reason
             events.put({"event": "error", "detail": str(exc)})
         finally:

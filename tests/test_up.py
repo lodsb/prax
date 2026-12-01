@@ -971,3 +971,76 @@ def test_a_roles_state_changes_by_its_named_transitions(data_dir: Path) -> None:
     assert sets() == (False, False, False) and name in sup.restart_now
     sup._lend_to(name)
     assert name not in sup.restart_now
+
+
+def test_a_role_starts_with_its_command_as_prax_yaml_says_now(
+    data_dir: Path, tmp_path: Path
+) -> None:
+    """A role reads its command again at each start (``rebuild``): a change
+    to a model's ``serve:`` reaches its server with a restart of the role,
+    not of the supervisor (2026-11-30). A file that does not build keeps
+    the old command, and says so."""
+    data_dir.mkdir(parents=True, exist_ok=True)
+    old = up.Role("llama-server", ["server", "--reasoning", "off"], group="card")
+    new = up.Role("llama-server", ["server"], group="card")
+    fresh: list[Any] = [[new]]
+
+    def rebuild() -> list[up.Role]:
+        if isinstance(fresh[0], Exception):
+            raise fresh[0]
+        return list(fresh[0])
+
+    said: list[str] = []
+    sup = up.Supervisor([old], data_dir=data_dir, say=said.append, rebuild=rebuild)
+    assert sup._current(old) is new and sup.roles == [new]
+    assert any("as prax.yaml says now" in line for line in said)
+    fresh[0] = up.UpError("run.llama-server: no model")
+    assert sup._current(new) is new
+    assert any("does not build" in line for line in said)
+    fresh[0] = []  # no longer named: it keeps its command
+    assert sup._current(new) is new
+    assert up.Supervisor([old], data_dir=data_dir)._current(old) is old
+
+
+def test_a_person_s_swap_is_not_the_plan_s_to_end(
+    data_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The plan took back within a second a swap a person asked for
+    (2026-11-29); now only a person's "do it now" ends it. And a start of
+    a role whose group is held where it does not fit is a swap, never a
+    second server on a full card."""
+    data_dir.mkdir(parents=True, exist_ok=True)
+    up.run_dir(data_dir).mkdir(parents=True, exist_ok=True)
+    _, argv_a = child(tmp_path, "holder", 60)
+    _, argv_b = child(tmp_path, "borrower", 60)
+    holder = up.Role("llama-server", argv_a, group="card", needs_vram_mb=20000)
+    strata = up.Role(
+        "llama-server-strata",
+        argv_b,
+        group="card",
+        needs_vram_mb=20000,
+        on_demand=True,
+        swap="auto",
+    )
+    sup = up.Supervisor([holder, strata], data_dir=data_dir, say=lambda _: None)
+    monkeypatch.setattr(up.hostinfo, "vram_free_mb", lambda: 100)  # they do not fit
+    door: dict[str, Any] = {"roles": {}, "now": {}, "ask_holds": False, "plan": []}
+
+    def ask_demand(self: up.Supervisor) -> None:
+        self.demand, self.now = door["roles"], door["now"]
+        self.ask_holds, self.plan = door["ask_holds"], door["plan"]
+
+    monkeypatch.setattr(up.Supervisor, "_ask_demand", ask_demand)
+    with sup.lock:
+        sup.state["llama-server"]["state"] = "up"  # it holds the card
+    sup._command({"cmd": "start", "name": "llama-server-strata"})
+    loan = sup.groups["card"]
+    assert loan["holder"] == "llama-server-strata" and loan["person"] is True
+    assert "llama-server" in sup.paused
+    back = [{"role": "llama-server", "action": "vision", "why": "waited past 60 s"}]
+    door.update(roles={"llama-server": 3, "llama-server-strata": 1}, plan=back)
+    sup._groups()
+    assert sup.groups["card"]["holder"] == "llama-server-strata"  # kept
+    door["now"] = {"llama-server": None}  # a person's "do it now"
+    sup._groups()
+    assert "card" not in sup.groups and "llama-server" not in sup.paused
