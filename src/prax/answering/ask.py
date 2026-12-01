@@ -453,6 +453,13 @@ class LocalAnswerer:
     temperature: float = 0.2
     repeat_penalty: float = 1.05
     reading: tuple[int, int] = (4000, 4000)
+    # the surf's steps on another runtime than the answer: the same server
+    # without thinking, where only the answer thinks (``steps.ask.think``)
+    steps_runtime: extraction.Runtime | None = None
+
+    @property
+    def _stepper(self) -> extraction.Runtime:
+        return self.steps_runtime or self.runtime
 
     @property
     def name(self) -> str:
@@ -479,10 +486,10 @@ class LocalAnswerer:
             usage["cut"] = 1
             return text, usage
 
-    def _think(self) -> int:
+    def _think(self, runtime: Any = None) -> int:
         """What a thinking model may think before a step's call or the
         answer, on top of their own tokens; 0 for a model that does not."""
-        thinking = getattr(self.runtime, "thinking", None)
+        thinking = getattr(runtime or self.runtime, "thinking", None)
         return THINK_TOKENS if thinking and thinking != "none" else 0
 
     def _answer(self, bundle: Bundle) -> tuple[str, dict[str, int]]:
@@ -503,7 +510,7 @@ class LocalAnswerer:
     def step(
         self, system: str, user: str, *, grammar: str | None = None
     ) -> tuple[str, dict[str, int]]:
-        return self.runtime.chat(
+        return self._stepper.chat(
             system,
             user,
             grammar=grammar,
@@ -515,7 +522,7 @@ class LocalAnswerer:
     @property
     def converses(self) -> bool:
         """Whether the runtime takes tool calls (``prax.answering.calls``)."""
-        return callable(getattr(self.runtime, "converse", None))
+        return callable(getattr(self._stepper, "converse", None))
 
     def converse(
         self,
@@ -525,8 +532,8 @@ class LocalAnswerer:
     ) -> tuple[dict[str, Any], dict[str, int]]:
         """A surf step as a tool call: a thinking model gets ``THINK_TOKENS``
         to think in on top of the step's own."""
-        think = self._think()
-        got: tuple[dict[str, Any], dict[str, int]] = self.runtime.converse(  # type: ignore[attr-defined]
+        think = self._think(self._stepper)
+        got: tuple[dict[str, Any], dict[str, int]] = self._stepper.converse(  # type: ignore[attr-defined]
             system,
             messages,
             tools,
@@ -651,9 +658,29 @@ def answerer_for(spec: models.ModelSpec | None) -> Answerer | None:
             effort=spec.effort or "low",
             reading=surf.reading_bounds("claude", spec.n_ctx),
         )
+    stepper = None
+    if think_where() == "answer" and spec.thinking not in (None, "none"):
+        stepper = models.runtime(replace(spec, thinking="none"))
     return LocalAnswerer(
-        models.runtime(spec), reading=surf.reading_bounds(spec.kind, spec.n_ctx)
+        models.runtime(spec),
+        reading=surf.reading_bounds(spec.kind, spec.n_ctx),
+        steps_runtime=stepper,
     )
+
+
+THINK_WHERE = ("all", "answer")
+
+
+def think_where() -> str:
+    """Where a thinking model thinks in an ask (``steps.ask.think``): in
+    every surf step and the answer (``all``, the default), or in the
+    answer alone (``answer``), the steps on the same server without."""
+    chosen = str(models.settings("ask").get("think", "all"))
+    if chosen not in THINK_WHERE:
+        raise ValueError(
+            f"steps.ask.think is {' or '.join(THINK_WHERE)}, not {chosen!r}"
+        )
+    return chosen
 
 
 def answerer_named(name: str) -> Answerer | None:

@@ -66,7 +66,13 @@ reminder, and a second one ends the surf. The steps are one conversation,
 the question first and each call and its result after it, so a server
 reuses its cache of the prefix. A thinking model (`thinking:` on the
 model or the step) may think for up to `ask.THINK_TOKENS` tokens before
-each call, where the server takes `reasoning_budget_tokens` (Strata). It
+each call and before the answer, where the server takes
+`reasoning_budget_tokens` (Strata). With `steps.ask.think: answer` only
+the answer thinks: the steps go to the same server with thinking `none`
+(`ask.think_where`). On the 30 section questions Strata at high matched
+25 this way in 2,807 s, against 24 in 4,392 s thinking in every step.
+llama-server takes a per-request level only when started with thinking
+allowed (`serve.thinking: true`). It
 needs a server that takes `tools`: llama-server with its Jinja templates
 (on by default in recent builds) or Strata. Claude, and an answerer that
 cannot make calls, surf in lines. The default is `lines`.

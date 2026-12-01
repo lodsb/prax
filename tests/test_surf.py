@@ -815,3 +815,46 @@ def test_a_thinking_model_s_answer_has_room_to_think(
     ask.LocalAnswerer(rt).answer(bundle)  # type: ignore[arg-type]
     assert sent[1]["max_tokens"] == ask.ANSWER_TOKENS
     assert "reasoning_budget_tokens" not in sent[1]
+
+
+def test_a_model_may_think_in_the_answer_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """steps.ask.think: answer: the steps go to the same server without
+    thinking, the answer with the model's level and its budget."""
+    from types import SimpleNamespace
+
+    from prax import models
+
+    sent: list[dict] = []
+
+    def post(url: str, body: dict, key: str | None) -> dict:
+        sent.append(body)
+        msg = {"content": "It is [1].", "tool_calls": [_call("answer", {})]}
+        return {"choices": [{"message": msg}], "usage": {}}
+
+    monkeypatch.setattr(models, "post_json", post)
+    spec = models.ModelSpec(
+        name="m",
+        kind="openai",
+        base_url="http://127.0.0.1:1/v1",
+        model="m",
+        thinking="high",
+    )
+    bundle = SimpleNamespace(
+        system="sys", as_message=lambda: "q", answer_tokens=lambda n: n
+    )
+    for where, step_effort in (("answer", "none"), ("all", "high")):
+        monkeypatch.setattr(models, "settings", lambda step, w=where: {"think": w})
+        sent.clear()
+        a = ask.answerer_for(spec)
+        assert isinstance(a, ask.LocalAnswerer) and a.converses
+        a.converse("sys", [], [])
+        a.answer(bundle)  # type: ignore[arg-type]
+        assert sent[0]["reasoning_effort"] == step_effort
+        assert ("reasoning_budget_tokens" in sent[0]) == (where == "all")
+        assert sent[1]["reasoning_effort"] == "high"
+        assert sent[1]["reasoning_budget_tokens"] == ask.THINK_TOKENS
+    monkeypatch.setattr(models, "settings", lambda step: {"think": "some"})
+    with pytest.raises(ValueError, match="answer"):
+        ask.answerer_for(spec)
