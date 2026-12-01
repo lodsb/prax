@@ -412,3 +412,33 @@ def test_a_surfed_open_answer_comes_even_from_an_empty_search(
     assert grounded["answer"] is None and grounded["mode"] == "grounded"
     assert opened["answer"].endswith("And my own.") and opened["mode"] == "open"
     assert "trail" in opened
+
+
+def test_the_ask_menu_leaves_out_a_model_served_for_ocr(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A model ``run:`` serves for marker's OCR is no answerer; a chat
+    server's model stays on offer."""
+    from prax import config, models
+
+    run = {
+        "llama-server": {"model": "chat"},
+        "llama-server-b": {"model": "other"},
+        "ocr-server": {"model": "ocr"},
+        "marker": {},
+    }
+    real = config.setting
+    monkeypatch.setattr(
+        config, "setting", lambda k, *a, **kw: run if k == "run" else real(k, *a, **kw)
+    )
+    monkeypatch.setattr(
+        models,
+        "describe",
+        lambda step: {
+            "model": "none",
+            "runtime": None,
+            "models": ["chat", "other", "ocr"],
+            "error": None,
+        },
+    )
+    assert ask.describe()["models"] == ["chat", "other"]
