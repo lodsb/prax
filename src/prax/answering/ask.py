@@ -640,13 +640,30 @@ class StubAnswerer:
         return reply, {"input_tokens": len(user) // 4, "output_tokens": 20}
 
 
-def answerer_for(spec: models.ModelSpec | None) -> Answerer | None:
+def answerer_for(
+    spec: models.ModelSpec | None, *, think: bool = False
+) -> Answerer | None:
     """The answerer for a model spec, with the reading budget its context
-    holds (``prax.answering.surf.reading_bounds``); None for none."""
+    holds (``prax.answering.surf.reading_bounds``); None for none.
+    ``think`` asks for thinking in the answer alone, at the spec's level or
+    ``THINK_LEVEL``, the surf's steps without (a ValueError for a model
+    that cannot, ``ModelSpec.can_think``)."""
     from prax.answering import surf
 
     if spec is None:
         return None
+    if think:
+        if not spec.can_think:
+            raise ValueError(
+                f"{spec.name} cannot think here (a llama-server needs"
+                " serve.thinking: true)"
+            )
+        level = spec.thinking if spec.thinking not in (None, "none") else THINK_LEVEL
+        return LocalAnswerer(
+            models.runtime(replace(spec, thinking=level)),
+            reading=surf.reading_bounds(spec.kind, spec.n_ctx),
+            steps_runtime=models.runtime(replace(spec, thinking="none")),
+        )
     if spec.kind == "stub":
         stub = StubAnswerer()
         stub.reading = surf.reading_bounds("stub", spec.n_ctx)
@@ -669,6 +686,10 @@ def answerer_for(spec: models.ModelSpec | None) -> Answerer | None:
 
 
 THINK_WHERE = ("all", "answer")
+# the level a question asked to think answers at, when its model's spec
+# does not think: Strata at high, thinking in the answer alone, matched 25
+# of the 30 section questions against 22 without (2026-11-30)
+THINK_LEVEL = "high"
 
 
 def think_where() -> str:
@@ -683,7 +704,7 @@ def think_where() -> str:
     return chosen
 
 
-def answerer_named(name: str) -> Answerer | None:
+def answerer_named(name: str, *, think: bool = False) -> Answerer | None:
     """The answerer for a model name (``prax.yaml`` or an implicit name);
     ``none`` is None; an unknown name is a ValueError."""
     if name in ("none", ""):
@@ -691,12 +712,12 @@ def answerer_named(name: str) -> Answerer | None:
     spec = models.spec(name)
     if spec is None:
         raise ValueError(f"no model named {name!r}; known: {models.names()}")
-    return answerer_for(spec)
+    return answerer_for(spec, think=think)
 
 
-def current() -> Answerer | None:
+def current(*, think: bool = False) -> Answerer | None:
     """The ``ask`` step's answerer (``prax.yaml``, ``PRAX_ASK``)."""
-    return answerer_for(models.resolve("ask"))
+    return answerer_for(models.resolve("ask"), think=think)
 
 
 def default_steps() -> int:
@@ -712,18 +733,22 @@ def default_steps() -> int:
 def describe() -> dict[str, Any]:
     """What the door answers with and what it could use, for the UI, with
     the surfing budgets: the default number of steps and, per model, the
-    default and largest reading budget in tokens."""
+    default and largest reading budget in tokens, and which models may be
+    asked to think."""
     from prax.answering import surf
 
     d = models.describe("ask")
     opts = models.settings("ask")
     reading: dict[str, dict[str, int]] = {}
+    thinks: list[str] = []
     for name in dict.fromkeys([*d["models"], d["model"]]):
         s = models.spec(name)
         if s is None:
             continue
         lo, hi = surf.reading_bounds(s.kind, s.n_ctx)
         reading[name] = {"default": min(hi, int(opts.get("tokens", lo))), "max": hi}
+        if s.can_think:
+            thinks.append(name)
     return {
         "default": d["model"],
         "runtime": d["runtime"],
@@ -731,6 +756,7 @@ def describe() -> dict[str, Any]:
         "error": d["error"],
         "steps": {"default": default_steps(), "max": surf.MAX_STEPS},
         "reading": reading,
+        "thinks": thinks,  # the models a question may ask to think
     }
 
 

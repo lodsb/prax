@@ -41,6 +41,7 @@ class AskReq(BaseModel):
     regions: bool = False  # the region the passages come from, with its summary
     mode: str = "grounded"  # or open: the model's own knowledge beside the passages
     tools: bool = True  # the packs' tools in the surf (False: without them)
+    think: bool = False  # the answer thinks, the steps not (ask.THINK_LEVEL)
 
 
 class SaveReq(BaseModel):
@@ -68,10 +69,16 @@ def ask(req: AskReq, request: Request) -> Any:
     outside the store lock; a local model answers in tens of seconds, a
     surf in a minute or two. ``mode: open`` answers past the library too
     (``ask.OPEN_SYSTEM``): the passages cited where used, the rest the
-    model's own, said so."""
+    model's own, said so. ``think`` lets the answer think (the steps
+    still do not), on a model that can (``ModelSpec.can_think``; 400
+    otherwise): about three times as long on Strata."""
     if req.mode not in ask_mod.MODES:
         raise HTTPException(400, f"mode is {' or '.join(ask_mod.MODES)}")
-    answerer = ask_mod.answerer_named(req.backend) if req.backend else ask_mod.current()
+    answerer = (
+        ask_mod.answerer_named(req.backend, think=req.think)
+        if req.backend
+        else ask_mod.current(think=req.think)
+    )
     con = _con(request)
     if answerer is not None and _reader_may_not_pay(req.backend):
         # a reader's token never spends the host's money: named, the paid

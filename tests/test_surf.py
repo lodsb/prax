@@ -6,6 +6,7 @@ from __future__ import annotations
 import itertools
 import json
 import sqlite3
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -394,6 +395,9 @@ def test_api_streams_the_trail(client: TestClient) -> None:
     assert cfg["steps"] == {"default": surf.STEPS, "max": surf.MAX_STEPS}
     lo, hi = surf.reading_bounds("stub", 8192)
     assert cfg["reading"]["stub"] == {"default": lo, "max": hi}
+    assert cfg["thinks"] == []  # the stub cannot be asked to think
+    r = client.post("/ask", json={"question": "granular", "think": True})
+    assert r.status_code == 400 and "cannot think" in r.json()["detail"]
     r = client.post("/ask", json={"question": "granular synthesis", "steps": 3})
     body = r.json()
     assert body["answer"].endswith("[1].") and body["steps"] == 1  # answers at once
@@ -858,3 +862,56 @@ def test_a_model_may_think_in_the_answer_alone(
     monkeypatch.setattr(models, "settings", lambda step: {"think": "some"})
     with pytest.raises(ValueError, match="answer"):
         ask.answerer_for(spec)
+
+
+def test_a_question_may_ask_its_answer_to_think(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """think=True: the answer at THINK_LEVEL with its budget, the steps
+    without, on a model that can think; a ValueError on one that cannot."""
+    from types import SimpleNamespace
+
+    from prax import models
+
+    sent: list[dict] = []
+
+    def post(url: str, body: dict, key: str | None) -> dict:
+        sent.append(body)
+        msg = {"content": "It is [1].", "tool_calls": [_call("answer", {})]}
+        return {"choices": [{"message": msg}], "usage": {}}
+
+    monkeypatch.setattr(models, "post_json", post)
+    monkeypatch.setattr(models, "settings", lambda step: {})
+    base: dict[str, Any] = {
+        "kind": "openai",
+        "base_url": "http://127.0.0.1:1/v1",
+        "model": "m",
+    }
+    strata = models.ModelSpec(
+        name="s", thinking="none", serve=(("command", ("serve",)),), **base
+    )
+    llama = models.ModelSpec(name="l", serve=(("path", "m.gguf"),), **base)
+    llama_thinks = models.ModelSpec(
+        name="t", serve=(("path", "m.gguf"), ("thinking", True)), **base
+    )
+    assert strata.can_think and llama_thinks.can_think and not llama.can_think
+    assert not models.ModelSpec(name="c", kind="claude", model="x").can_think
+    bundle = SimpleNamespace(
+        system="sys", as_message=lambda: "q", answer_tokens=lambda n: n
+    )
+    a = ask.answerer_for(strata, think=True)
+    assert isinstance(a, ask.LocalAnswerer)
+    a.converse("sys", [], [])
+    a.answer(bundle)  # type: ignore[arg-type]
+    assert sent[0]["reasoning_effort"] == "none"
+    assert "reasoning_budget_tokens" not in sent[0]
+    assert sent[1]["reasoning_effort"] == ask.THINK_LEVEL
+    assert sent[1]["reasoning_budget_tokens"] == ask.THINK_TOKENS
+    # unticked, the spec's own level holds throughout
+    sent.clear()
+    b = ask.answerer_for(strata)
+    assert isinstance(b, ask.LocalAnswerer)
+    b.answer(bundle)  # type: ignore[arg-type]
+    assert sent[0]["reasoning_effort"] == "none"
+    with pytest.raises(ValueError, match="serve.thinking"):
+        ask.answerer_for(llama, think=True)

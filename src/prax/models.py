@@ -115,6 +115,20 @@ class ModelSpec:
         return self.kind == "claude" or bool(self.price)
 
     @property
+    def can_think(self) -> bool:
+        """Whether a request may ask this model to think. llama-server
+        started by ``prax up`` thinks only when its ``serve.thinking`` says
+        so (``--reasoning off`` otherwise, and no request turns it back on);
+        a server of another command (Strata) takes the level per request;
+        a server prax does not start thinks when its spec says it does."""
+        if self.kind != "openai":
+            return False
+        serve = dict(self.serve)
+        if not serve:
+            return self.thinking not in (None, "none")
+        return "command" in serve or bool(serve.get("thinking"))
+
+    @property
     def runtime_name(self) -> str:
         if self.kind == "openai":
             host = urlparse(self.base_url or "").netloc or "server"

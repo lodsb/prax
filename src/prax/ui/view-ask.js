@@ -41,6 +41,14 @@ function readingBounds(backend) {
   return reading[name] || { default: 4000, max: 6000 };
 }
 
+// The models a question may ask to think (/ask/config "thinks"): a
+// thinking model answers better and slower, so the box is a choice.
+function thinkers() { return (askConfig && askConfig.thinks) || []; }
+function canThink(backend) {
+  const name = backend || (askConfig && askConfig.default) || "";
+  return name !== "none" && thinkers().includes(name);
+}
+
 function renderComposer(p) {
   const backend = p.backend || "";
   const dflt = askConfig ? askConfig.default : "none";
@@ -64,6 +72,7 @@ function renderComposer(p) {
       <label>passages <input name="limit" type="number" min="1" max="20" value="${esc(p.limit || settings().ask_limit)}" title="passages per search"></label>
       <label>steps <input name="steps" type="number" min="0" max="${steps.max}" value="${esc(p.steps != null ? p.steps : steps.default)}" title="how many steps the model surfs before answering (search again, read on, walk the graph, drop); 0 answers from the first search alone"></label>
       <label>reading <input name="tokens" type="number" min="1000" max="${reading.max}" step="500" value="${esc(p.tokens || reading.default)}" title="how much the steps may read, in tokens (at most ${reading.max} for this model)"></label>
+      <label class="tick" title="think: the model thinks before it writes the answer (its steps do not); better answers, about three times as long. Only a model that can think may: ${esc(thinkers().join(", ") || "none here")}"><input name="think" type="checkbox" ${p.think ? "checked" : ""} ${canThink(backend) ? "" : "disabled"}> think</label>
       <label class="tick" title="open: the model may go past the library, with its own knowledge, derivations and code; what rests on the library stays cited, and a page it is kept on is never taken as the library's evidence"><input name="open" type="checkbox" ${p.open ? "checked" : ""}> open</label>
       <span id="ask-count"></span>
       <button type="button" id="ask-new" class="composer-new" hidden title="forget this conversation">New ask</button>
@@ -279,7 +288,8 @@ async function viewAsk(p) {
     if (opts.tokens) body.tokens = Number(opts.tokens);
     // open: past the library too (the checkbox, or open=1 in the link)
     if (opts.open === true || opts.open === "1" || opts.open === "on") body.mode = "open";
-    turn.asked_with = { steps: body.steps, tokens: body.tokens, doctype: body.doctype, limit: body.limit, backend: body.backend, mode: body.mode };
+    if (opts.think && canThink(opts.backend)) body.think = true;
+    turn.asked_with = { steps: body.steps, tokens: body.tokens, doctype: body.doctype, limit: body.limit, backend: body.backend, mode: body.mode, think: body.think };
     let r;
     try {
       if (!surfing) {
@@ -327,7 +337,7 @@ async function viewAsk(p) {
     box.value = "";
     autosize();
     if (location.hash !== "#ask") history.replaceState(null, "", "#ask");  // a reload shows the conversation, not a re-ask
-    ask(question, { backend: form.backend.value, doctype: form.doctype.value, limit: form.limit.value, steps: form.steps.value, tokens: form.tokens.value, open: form.open.checked });
+    ask(question, { backend: form.backend.value, doctype: form.doctype.value, limit: form.limit.value, steps: form.steps.value, tokens: form.tokens.value, open: form.open.checked, think: form.think.checked });
   });
   form.backend.addEventListener("change", () => {
     // the reading budget's ceiling is the chosen model's
@@ -335,6 +345,9 @@ async function viewAsk(p) {
     form.tokens.max = bounds.max;
     form.tokens.title = `how much the steps may read, in tokens (at most ${bounds.max} for this model)`;
     if (Number(form.tokens.value) > bounds.max) form.tokens.value = bounds.default;
+    // only a model that can think may be asked to
+    form.think.disabled = !canThink(form.backend.value);
+    if (form.think.disabled) form.think.checked = false;
   });
   box.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); }
