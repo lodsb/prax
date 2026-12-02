@@ -738,6 +738,11 @@ class Supervisor:
                 continue
             if any(name in loan.get("was_up", ()) for loan in self.groups.values()):
                 continue
+            if any(
+                loan.get("holder") == name and loan.get("back_when") == "never"
+                for loan in self.groups.values()
+            ):
+                continue  # held until --unswap: a person uses it outside the door
             if now - seen["read"] < IDLE_POLL:
                 continue
             seen["read"] = now

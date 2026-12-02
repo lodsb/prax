@@ -730,6 +730,47 @@ def test_a_quiet_server_stops_and_comes_back_when_work_asks(
         thread.join(timeout=10)
 
 
+def test_a_held_borrower_is_not_stopped_for_being_quiet(
+    data_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A swap held until ``--unswap`` (``back_when: never``) keeps its
+    server up through ``idle_minutes`` of quiet: the card would otherwise
+    stay lent to a stopped server, and the person who asked for it, using
+    it outside the door's work, would find it gone."""
+    data_dir.mkdir(parents=True, exist_ok=True)
+    mark, argv = child(tmp_path, "strata", 60)
+    server = up.Role(
+        "llama-server-strata",
+        argv,
+        health="http://127.0.0.1:1/health",
+        metrics="http://127.0.0.1:1/metrics",
+        group="card",
+        on_demand=True,
+        idle_minutes=0.002,  # a tenth of a second
+    )
+    said: list[str] = []
+    sup = up.Supervisor([server], data_dir=data_dir, say=said.append, tick=0.05)
+    monkeypatch.setattr(up, "healthy", lambda url, timeout=3.0: True)
+    monkeypatch.setattr(up, "IDLE_POLL", 0.0)
+    monkeypatch.setattr(up.Supervisor, "_server_activity", lambda self, role: 7.0)
+    monkeypatch.setattr(up.Supervisor, "_ask_demand", lambda self: None)
+    thread = threading.Thread(target=sup.run, daemon=True)
+    thread.start()
+    try:
+        wait_for(lambda: up.running_pid(data_dir) is not None)
+        assert up.swap(data_dir, "llama-server-strata", back_when="never")
+        wait_for(lambda: runs_of(mark) >= 1)
+        wait_for(lambda: sup.state["llama-server-strata"]["state"] == "up")
+        time.sleep(0.6)  # six times its quiet
+        assert "llama-server-strata" not in sup.idled
+        assert runs_of(mark) == 1 and sup.groups["card"]["holder"]
+        up.unswap(data_dir)
+        wait_for(lambda: "llama-server-strata" in sup.paused)
+    finally:
+        up.stop(data_dir, wait=20)
+        thread.join(timeout=10)
+
+
 def test_a_server_a_person_stopped_stays_stopped_when_work_asks(
     data_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

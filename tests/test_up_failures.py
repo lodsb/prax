@@ -356,3 +356,28 @@ def test_stopping_a_role_ends_what_it_started_too(
     wait_for(lambda: not up._alive(parent) and not up._alive(grandchild), seconds=15)
     assert up.stop(data_dir, wait=20)
     thread.join(timeout=10)
+
+
+def test_a_held_swap_stays_until_unswap(
+    data_dir: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``--swap ROLE --hold`` asks for the card until ``--unswap``
+    (``back_when: never``): a person who swaps a model on to use it outside
+    the door (a bench, a chat with the server) saw it given back ninety
+    seconds later, the door knowing of no work for it (2026-12-02)."""
+    from prax_cli import main as cli
+
+    from prax.host import up
+
+    asked: list[tuple[str, str]] = []
+
+    def swap(data_dir: Path, to: str, *, back_when: str = "idle") -> bool:
+        asked.append((to, back_when))
+        return True
+
+    monkeypatch.setattr(up, "swap", swap)
+    assert cli.main(["up", "--swap", "marker"]) == 0
+    assert "goes back when nothing waits" in capsys.readouterr().out
+    assert cli.main(["up", "--swap", "marker", "--hold"]) == 0
+    assert "until prax up --unswap" in capsys.readouterr().out
+    assert asked == [("marker", "idle"), ("marker", "never")]

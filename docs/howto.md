@@ -3010,6 +3010,7 @@ an evening of six commands (3h). `group:` says they compete:
       marker: {venv: …, on_demand: true, group: card}
 
     prax up --swap marker      # the card to marker; back when nothing waits for it
+    prax up --swap llama-server-strata --hold   # until --unswap, work or none
     prax up --unswap           # back now, whatever is left
     prax up --status           # who holds it, and what waits for whom
 
@@ -3021,8 +3022,11 @@ fits beside what is there, nothing is stopped and both run. When it
 does not, the holders stop, the borrower starts, and the group goes
 back when the door reports no work left for the borrower
 (`GET /work/demand`, the reading requests nobody has taken) and stays
-quiet for ninety seconds. `back_when: never` (the `--swap` of the UI
-offers it) leaves it until asked. A swap a person asks for is not the
+quiet for ninety seconds. `back_when: never` (`--swap ROLE --hold`; the
+`--swap` of the UI offers it too) leaves it until asked, and its server
+is not stopped for `idle_minutes` of quiet meanwhile: it is for a model
+used outside the door's work, a bench or a chat with its server, which
+the door does not count as waiting. A swap a person asks for is not the
 plan's to undo: only `--unswap`, the end of its work, or a person's
 "do it now" for the role it was taken from gives the card back. A
 `--start` of a role whose group is held where it does not fit is the

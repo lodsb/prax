@@ -230,14 +230,20 @@ def up(a: Any) -> int:
             )
             return 1
         if getattr(a, "swap", None):
-            if not up.swap(data_dir, a.swap):
+            hold = bool(getattr(a, "hold", False))
+            if not up.swap(data_dir, a.swap, back_when="never" if hold else "idle"):
                 out.fail("prax up is not running", "prax up -d starts it")
                 return 1
             out.say(f"asked prax up for the card for {a.swap}")
+            back = (
+                "it stays until prax up --unswap"
+                if hold
+                else "it goes back when nothing waits (--hold keeps it)"
+            )
             out.hint(
-                "  prax up --status shows who holds it; it goes back when"
-                " nothing waits. A worker that just met a server that was"
-                " down may hold its request for up to ten minutes"
+                f"  prax up --status shows who holds it; {back}. A worker that"
+                " just met a server that was down may hold its request for up"
+                " to ten minutes"
             )
             return 0
         if getattr(a, "unswap", None):

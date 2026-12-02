@@ -532,6 +532,15 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "give this role the card its group shares: what holds it stops"
             " unless both fit, and it comes back when nothing waits"
+            " (--hold: when you --unswap)"
+        ),
+    )
+    s.add_argument(
+        "--hold",
+        action="store_true",
+        help=(
+            "with --swap: keep the card until --unswap, for a model used"
+            " outside the door's work (a bench, a chat with its server)"
         ),
     )
     what.add_argument(

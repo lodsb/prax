@@ -178,7 +178,8 @@ def stop(data_dir: Path, *, wait: float = 45.0, name: str | None = None) -> bool
 def swap(data_dir: Path, to: str, *, back_when: str = "idle") -> bool:
     """Ask the supervisor for the group's resource for ``to`` (the card
     for marker, say): what holds it stops unless both fit, and it goes
-    back when the door says nothing waits for the borrower."""
+    back when the door says nothing waits for the borrower (``idle``), or
+    only at ``unswap`` (``never``: ``--swap ROLE --hold``)."""
     if running_pid(data_dir) is None:
         return False
     command(data_dir, {"cmd": "swap", "to": to, "back_when": back_when})
