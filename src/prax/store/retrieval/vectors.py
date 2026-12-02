@@ -429,7 +429,9 @@ def save_document_vectors(model: str) -> dict[str, Any]:
 
 
 @_serialized
-def reconcile_unsaved(con: sqlite3.Connection, model: str) -> dict[str, int]:
+def reconcile_unsaved(
+    con: sqlite3.Connection, model: str, *, before: str | None = None
+) -> dict[str, int]:
     """Forget the bookkeeping rows written after the index files were last
     saved whose vector is not in them, so those chunks are embedded again.
 
@@ -439,19 +441,25 @@ def reconcile_unsaved(con: sqlite3.Connection, model: str) -> dict[str, int]:
     say they are there. Only the rows since the last save are asked
     about, and the index answers with ``contains``, so this costs a
     fraction of a second at start where ``compact_vectors`` costs minutes.
+    ``before``: only the rows stamped before that moment, the door's start
+    (it reconciles beside its serving, and what it wrote since is in its
+    delta, which no file holds yet).
     """
     out = {"checked": 0, "forgotten": 0}
     for index in (chunk_index(model), document_index(model)):
-        got = _reconcile(con, index)
+        got = _reconcile(con, index, before)
         out["checked"] += got["checked"]
         out["forgotten"] += got["forgotten"]
     return out
 
 
-def _reconcile(con: sqlite3.Connection, index: IndexFile) -> dict[str, int]:
+def _reconcile(
+    con: sqlite3.Connection, index: IndexFile, before: str | None = None
+) -> dict[str, int]:
     """``reconcile_unsaved`` for one index: the rows of its model stamped
-    since its files were last saved, asked whether the files hold their
-    vectors, and those that do not forgotten (``IndexFile.forget``)."""
+    since its files were last saved (and before ``before``), asked whether
+    the files hold their vectors, and those that do not forgotten
+    (``IndexFile.forget``)."""
     path = index.path
     files = [f for f in (path, _delta_path(path)) if f.exists()]
     if not files and not index.lost_without_file:
@@ -465,8 +473,9 @@ def _reconcile(con: sqlite3.Connection, index: IndexFile) -> dict[str, int]:
         int(r[0])
         for r in con.execute(
             f"SELECT {index.key} FROM {index.table}"
-            f" WHERE {index.model_col} = ? AND {index.at_col} >= ?",
-            (index.model, since),
+            f" WHERE {index.model_col} = ? AND {index.at_col} >= ?"
+            f" AND {index.at_col} < ?",
+            (index.model, since, before or "9"),
         )
     ]
     held = set(_index_has(path, ids)) if files and ids else set()

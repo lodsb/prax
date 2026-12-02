@@ -169,13 +169,14 @@ def save_face_vectors(model: str | None = None) -> dict[str, Any]:
 
 @_serialized
 def reconcile_face_vectors(
-    con: sqlite3.Connection, model: str | None = None
+    con: sqlite3.Connection, model: str | None = None, *, before: str | None = None
 ) -> dict[str, int]:
     """Forget the rows written since the face index was last saved whose
     vector it does not hold, so those faces are read again: what a door
-    killed between two saves lost (``reconcile_unsaved`` for the chunks)."""
+    killed between two saves lost (``reconcile_unsaved`` for the chunks,
+    ``before`` as there)."""
     model = model or face_model()
-    return _reconcile(con, face_index(model))
+    return _reconcile(con, face_index(model), before)
 
 
 def _face_doc(con: sqlite3.Connection, face_id: int) -> int | None:

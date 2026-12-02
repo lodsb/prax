@@ -50,7 +50,10 @@ from .ui import UI_DIR, UIFiles
 __all__ = ["_answering", "_answering_lock", "_con", "app", "max_upload"]
 
 
-def _warm() -> None:
+def _warm(started: str) -> None:
+    """The index views opened and read through, and the vectors a killed
+    door had not written forgotten: only those stamped before ``started``,
+    since this door, serving meanwhile, holds its own in its delta."""
     try:
         emb = embeddings.serving()
         if emb is not None and store.vectors_available():
@@ -60,14 +63,14 @@ def _warm() -> None:
             if emb is not None and store.vectors_available():
                 # the vectors a killed door had not written yet: their rows
                 # are forgotten, so the chunks are embedded again
-                got = store.reconcile_unsaved(con, emb.name)
+                got = store.reconcile_unsaved(con, emb.name, before=started)
                 if got["forgotten"]:
                     logging.getLogger("prax.door").info(
                         "vectors lost at the last stop, to embed again: %s", got
                     )
             if store.vectors_available():
                 # the same for the face vectors (plan item AT step 2)
-                got = store.reconcile_face_vectors(con)
+                got = store.reconcile_face_vectors(con, before=started)
                 if got["forgotten"]:
                     logging.getLogger("prax.door").info(
                         "face vectors lost at the last stop, to read again: %s", got
@@ -143,7 +146,9 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     # the serving: a search that comes first waits on the index lock for
     # the load (seconds) rather than the door being down for it — a cold
     # start read for a minute and a half with llama-server on the disk
-    threading.Thread(target=_warm, name="prax-warm", daemon=True).start()
+    threading.Thread(
+        target=_warm, args=(store.now(),), name="prax-warm", daemon=True
+    ).start()
     stop = threading.Event()
     every = config.number("door.inbox_scan_seconds", "PRAX_INBOX_SCAN", 20.0)
     scanner = None

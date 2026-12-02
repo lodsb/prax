@@ -182,6 +182,29 @@ def test_a_vector_lost_at_a_stop_is_read_again(con: sqlite3.Connection) -> None:
     )
 
 
+def test_the_start_reconcile_leaves_what_this_door_wrote(
+    con: sqlite3.Connection,
+) -> None:
+    """The door reconciles in a thread beside its serving (``api._warm``):
+    a vector this door wrote after it started is in its delta, not lost,
+    though no file holds it yet. Asked only about the rows stamped before
+    the start, the reconcile leaves it (2026-12-02: a slow start forgot
+    the first faces of a test, and the pass grouped 11 faces of 14)."""
+    (face,) = _picture_with_faces(con, 121, 1)
+    started = "2000-01-01T00:00:00Z"
+    store.apply_face_vectors(
+        con,
+        _doc(con, face),
+        faces=[{"id": face, "vector": _unit(2)}],
+        model=store.FACE_MODEL,
+    )
+    assert store.reconcile_face_vectors(con, before=started) == {
+        "checked": 0,
+        "forgotten": 0,
+    }
+    assert not store.face_vectors_due(con, store.FACE_MODEL, limit=5)
+
+
 def test_a_vector_must_fit_the_face(con: sqlite3.Connection) -> None:
     (face,) = _picture_with_faces(con, 160, 1)
     other = _picture_with_faces(con, 80, 1)[0]
