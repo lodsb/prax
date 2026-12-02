@@ -54,7 +54,7 @@ packages = ["src/prax", "clients/cli/prax_cli"]
 "src/prax/ui" = "prax/ui"
 
 [tool.pytest.ini_options]
-pythonpath = ["src", "clients/cli"]
+pythonpath = ["src", "clients/cli", "gpu"]
 markers = [
     "empty_store: the test starts with no store in its data directory (conftest.migrated_db)",
 ]
@@ -68,9 +68,9 @@ markers = [
 # library's value is returned. The optional extras (usearch, onnxruntime,
 # docling, pymupdf…) ship no types, so their imports are taken as they
 # are, and calls into pymupdf and striprtf as untyped.
-files = ["src/prax", "clients/cli/prax_cli"]
+files = ["src/prax", "clients/cli/prax_cli", "gpu/gpulease"]
 # the CLI is checked against the package it calls (2026-10-03), not as Any
-mypy_path = ["src", "clients/cli"]
+mypy_path = ["src", "clients/cli", "gpu"]
 # a pack's own tests are tests, checked as little as those in tests/
 exclude = ["src/prax/packs/[^/]+/tests/"]
 ignore_missing_imports = true
