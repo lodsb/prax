@@ -1,0 +1,101 @@
+"""A card role under the card's broker (plan item AY 3, ``prax.host.lease``):
+with ``host.broker`` its server starts through ``gpu run``, waits while the
+card has no room, says so, and its lease ends with it."""
+
+from __future__ import annotations
+
+import sys
+import threading
+from pathlib import Path
+
+import pytest
+from gpulease.broker import Broker
+from test_up import _read_status, child, runs_of, wait_for
+
+from prax import config
+from prax.host import lease, up
+
+GPU = Path(__file__).parents[1] / "gpu"
+
+
+@pytest.fixture()
+def broker_host(
+    data_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Path:
+    """host.broker on, a lease table of the test's own and a card whose
+    memory the file ``card`` says (total, used)."""
+    data_dir.mkdir(parents=True, exist_ok=True)
+    (data_dir / config.CONFIG_NAME).write_text(
+        "host: {broker: true}\n", encoding="utf-8"
+    )
+    card = tmp_path / "card"
+    card.write_text("24000, 0")
+    smi = tmp_path / "smi.py"
+    smi.write_text(f"print(open({str(card)!r}).read())")
+    monkeypatch.setenv("GPULEASE_DIR", str(tmp_path / "leases"))
+    monkeypatch.setenv("GPULEASE_SMI", f"{sys.executable} {smi}")
+    monkeypatch.setenv("PYTHONPATH", str(GPU))
+    return card
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="gpu run: Linux")
+def test_a_card_role_starts_under_a_lease_and_waits_for_room(
+    broker_host: Path, data_dir: Path, tmp_path: Path
+) -> None:
+    broker_host.write_text("24000, 22000")  # something else holds the card
+    mark, argv = child(tmp_path, "server", 60)
+    role = up.Role(
+        "llama-server",
+        argv,
+        health="http://127.0.0.1:9/health",  # never ready: it only has to wait
+        group="card",
+        needs_vram_mb=4000,
+    )
+    said: list[str] = []
+    sup = up.Supervisor([role], data_dir=data_dir, say=said.append, tick=0.05)
+    thread = threading.Thread(target=sup.run, daemon=True)
+    thread.start()
+    try:
+        wait_for(lambda: _read_status(data_dir)["roles"]["llama-server"].get("waits"))
+        assert runs_of(mark) == 0
+        assert any("waits for the card" in line for line in said)
+        [held] = Broker().leases()
+        assert held.name == "prax llama-server" and held.vram_mb == 4000
+        assert held.preemptable and not held.held
+        broker_host.write_text("24000, 0")  # the other job ended
+        wait_for(lambda: runs_of(mark) == 1)
+        wait_for(
+            lambda: not _read_status(data_dir)["roles"]["llama-server"].get("waits")
+        )
+        assert [x.held for x in Broker().leases()] == [True]
+    finally:
+        assert up.stop(data_dir, wait=20)
+        thread.join(timeout=10)
+    wait_for(lambda: not Broker().leases())  # the lease ended with the server
+    pid = int(mark.read_text().split()[0])
+    wait_for(lambda: not Path(f"/proc/{pid}").exists())  # and the server too
+
+
+def test_only_a_card_role_that_says_its_memory_takes_a_lease(
+    broker_host: Path,
+) -> None:
+    plain = up.Role("door", ["serve"])
+    assert lease.argv(plain) is None
+    assert lease.argv(up.Role("marker", ["m"], group="card")) is None
+    got = lease.argv(up.Role("ocr", ["o", "--x"], group="card", needs_vram_mb=900))
+    assert got is not None
+    assert got[-3:] == ["--", "o", "--x"]
+    assert got[got.index("--priority") + 1] == "batch"
+    assert got[got.index("--signal") + 1] == "TERM"
+
+
+def test_without_gpulease_the_roles_start_as_before_and_it_is_said_once(
+    broker_host: Path, data_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(lease, "available", lambda: False)
+    said: list[str] = []
+    sup = up.Supervisor([], data_dir=data_dir, say=said.append)
+    role = up.Role("ocr", ["o"], group="card", needs_vram_mb=900)
+    assert sup._leased_argv(role) is None
+    assert sup._leased_argv(role) is None
+    assert sum("gpulease is not installed" in line for line in said) == 1

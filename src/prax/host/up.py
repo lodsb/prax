@@ -47,7 +47,7 @@ from pathlib import Path
 from typing import Any
 
 from prax import catalog, config
-from prax.host import hostinfo, readers
+from prax.host import hostinfo, lease, readers
 
 # the roles and the processes, from where they are defined: a caller may
 # still write ``up.<name>`` for any of them
@@ -215,6 +215,7 @@ class Supervisor:
         self.jobs: dict[str, _JobObject] = {}  # Windows: one per role, its tree
         self.paused.update(r.name for r in roles_ if r.on_demand)
         self._drift_said: set[str] = set()  # said once a run, at its first start
+        self._broker_said = False  # host.broker without gpulease, said once
         self._problems_said: set[str] = set()  # the catalog's, each said once
         self.log = logging.getLogger("prax.up")
         self._threads: list[threading.Thread] = []
@@ -318,6 +319,7 @@ class Supervisor:
                 f"{role.name}: its venv differs from its lock: {shown}{more}"
                 " (prax up --lock, once the upgrade is measured)"
             )
+        argv = self._leased_argv(role) or role.argv
         log_path = rotate(self.logs, role.name)
         env = environment(self.data_dir)
         env.update(role.env)
@@ -328,7 +330,7 @@ class Supervisor:
             return None
         try:
             proc = subprocess.Popen(
-                role.argv,
+                argv,
                 stdin=subprocess.DEVNULL,
                 stdout=log,
                 stderr=subprocess.STDOUT,
@@ -358,6 +360,22 @@ class Supervisor:
         )  # `exit` stays: the last one, until the next
         self._say(f"{role.name}: started (pid {proc.pid})")
         return proc
+
+    def _leased_argv(self, role: Role) -> list[str] | None:
+        """The role's command under a lease of the card's broker, when
+        ``host.broker`` asks for one and the role takes the card
+        (``prax.host.lease``); None otherwise."""
+        if not lease.wanted():
+            return None
+        if not lease.available():
+            if not self._broker_said:
+                self._broker_said = True
+                self._say(
+                    "host.broker: gpulease is not installed (pip install -e gpu);"
+                    " the card's roles start without a lease"
+                )
+            return None
+        return lease.argv(role)
 
     def _current(self, role: Role) -> Role:
         """The role as ``prax.yaml`` says now, for its next start: its
@@ -400,7 +418,22 @@ class Supervisor:
             began = time.monotonic()
             if proc is not None:
                 ready = role.health is None
+                leased = self._leased_argv(role) is not None
                 while proc.poll() is None:
+                    if leased and not ready:
+                        # its gpu run waits for the card: say so, and count
+                        # its load time from the grant
+                        waits = lease.waiting(proc.pid)
+                        if waits:
+                            if self.state[role.name].get("waits") is None:
+                                self._set(role.name, waits="the card")
+                                self._say(
+                                    f"{role.name}: waits for the card (gpu status)"
+                                )
+                            began = time.monotonic()
+                        elif waits is False:
+                            leased = False
+                            self._set(role.name, waits=None)
                     if not ready and healthy(role.health or ""):
                         ready = True
                         took = time.monotonic() - began
@@ -429,6 +462,7 @@ class Supervisor:
                 role.name,
                 state="down",
                 pid=None,
+                waits=None,
                 exit=code,
                 next=_now() if not delay else None,
             )

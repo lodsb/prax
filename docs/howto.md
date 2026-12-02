@@ -3032,6 +3032,24 @@ plan's to undo: only `--unswap`, the end of its work, or a person's
 `--start` of a role whose group is held where it does not fit is the
 same swap; it never starts a second server on a full card.
 
+The card is also shared with what runs outside prax: a training run, a
+bench, a notebook. `gpu/gpulease` is a broker for it, beside prax
+(`pip install -e gpu` in prax's venv; `gpu/README.md`). A job outside
+prax takes a lease with `gpu run --vram 14G -- python train.py`. With
+
+    host:
+      broker: true            # card roles start under a lease
+      broker_priority: batch  # theirs (background, batch, interactive)
+
+in `prax.yaml`, `prax up` starts every role with a `group:` and a known
+memory need (`needs_vram_mb`, or the model file's size) through `gpu
+run` too. Such a role starts once the card has room and shows `waits for
+the card` in `prax up --status` meanwhile. Its lease is preemptable with
+TERM, so a job of higher priority (`--priority person` or `interactive`)
+has the server stopped; `prax up` starts it again, and it waits behind
+that job. `gpu status` lists who holds the card and who waits. Between
+its own roles, `prax up` still decides by its groups and its plan.
+
 A role reads its command from `prax.yaml` again each time it starts, so
 `--restart llama-server` (or a swap that starts it) brings a change to
 its model's `serve:` block (`thinking: true`, the slots) with it. A file

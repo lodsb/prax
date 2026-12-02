@@ -421,8 +421,9 @@ reference `docs/ask.md`.
 - `gpu/gpulease` is beside prax, not in it: the card's broker (plan item
   AY 3), leases on one GPU for any process on the host (`gpu run`, `with
   lease(...)`), its own `pyproject.toml`, the standard library only. It
-  imports nothing of prax (`tests/test_gpulease.py`); prax is to be its
-  client.
+  imports nothing of prax (`tests/test_gpulease.py`). prax is its client
+  through the command line only: with `host.broker`, `prax up` starts a
+  card role under `gpu run` (`prax.host.lease`).
 - Python 3.11 or later, `pyproject.toml` with uv or pip, `pytest` for
   tests. The dev environment is a `.venv` in the repo root
   (`docs/howto.md`).

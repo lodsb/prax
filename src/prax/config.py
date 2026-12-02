@@ -54,7 +54,8 @@ SECTIONS = (
     "paths",  # models (where fetched model files go), backup, llama_server
     "sources",  # what the importers need: github user and token
     "run",  # what `prax up` keeps alive on this host (prax.host.up)
-    "host",  # commit_reserve_mb: what a role's start must leave free (prax.host.up)
+    "host",  # commit_reserve_mb: what a role's start must leave free; broker:
+    # a card role's server takes a lease of gpulease (prax.host.up)
     "budget",  # daily_usd, monthly_usd: what the paid steps may spend (prax.ml.budget)
     "schedule",  # the door's clock: maintain and backup (prax.host.schedule)
     "private",  # what looks personal (prax.wall.private); the owner's names
@@ -220,6 +221,7 @@ SWITCHES = (
     Switch("parse.choose_reader", "PRAX_CHOOSE_READER", True),
     Switch("parse.comments", "PRAX_COMMENTS", True),
     Switch("parse.ocr_gpu", "PRAX_OCR_GPU", False),
+    Switch("host.broker", "PRAX_BROKER", False),
     Switch("extraction.standard_names", "PRAX_EXTRACT_STANDARD", False),
     Switch("extraction.world_dates", "PRAX_EXTRACT_DATES", False),
     Switch("private.referenced", None, True),
@@ -286,7 +288,7 @@ KEYS: dict[str, frozenset[str]] = {
         "extraction": ("min_part_chars", "part_chars", "standard_names", "world_dates"),
         "paths": ("backup", "llama_server", "models"),
         "sources": ("github.token", "github.user"),
-        "host": ("commit_reserve_mb",),
+        "host": ("broker", "broker_priority", "commit_reserve_mb"),
         "budget": ("daily_usd", "monthly_usd"),
         "private": (
             "head",

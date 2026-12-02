@@ -70,6 +70,8 @@ def show_status(data_dir: Path) -> int:
             note = f"until prax up --start {name}"
         elif r.get("since"):
             note = f"since {_since(r['since'])}"
+        if r.get("waits"):
+            note += f" · waits for {r['waits']} (gpu status)"
         if r.get("restarts"):
             note += f" · {out.plural(r['restarts'], 'restart')}"
         if r.get("load_s") is not None:

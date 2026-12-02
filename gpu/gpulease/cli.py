@@ -80,6 +80,20 @@ def run(a: argparse.Namespace, broker: Broker) -> int:
         print(f"gpu run: {name} yielded the card; queued again", file=sys.stderr)
 
 
+def _die_with_parent() -> None:
+    """In the child, before it runs the command: on Linux, the kernel sends
+    it TERM when ``gpu run`` dies, so a ``gpu run`` killed outright (KILL,
+    which it cannot pass on) leaves no server holding the card without a
+    lease."""
+    if not sys.platform.startswith("linux"):
+        return
+    import ctypes
+
+    pr_set_pdeathsig = 1
+    libc = ctypes.CDLL(None, use_errno=True)
+    libc.prctl(pr_set_pdeathsig, signal.SIGTERM)
+
+
 def _hold(
     broker: Broker, lease_id: int, a: argparse.Namespace, env: dict[str, str]
 ) -> tuple[int, bool]:
@@ -87,7 +101,12 @@ def _hold(
     asked to yield."""
     # its own process group: a signal at the terminal reaches it once,
     # forwarded, and never twice (once from the terminal, once from here)
-    child = subprocess.Popen(a.command, env=env, process_group=0)
+    child = subprocess.Popen(
+        a.command,
+        env=env,
+        process_group=0,
+        preexec_fn=_die_with_parent,  # noqa: PLW1509 - gpu run starts no threads
+    )
 
     def forward(signum: int, _frame: object) -> None:
         child.send_signal(signum)
