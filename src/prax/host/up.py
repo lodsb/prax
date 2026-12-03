@@ -67,6 +67,8 @@ from .process import (  # noqa: F401
     _now,
     _spawn_kwargs,
     command,
+    descendants,
+    end_leftovers,
     healthy,
     logs_dir,
     restart,
@@ -124,6 +126,7 @@ LOADS_KEPT = 5  # load times kept per role; the status says their median
 COMMIT_RESERVE_MB = 4096
 SWAPS_KEPT = 5000  # swap lines kept (a busy day makes a few dozen)
 IDLE_POLL = 30.0  # how often an idle-watched server's /metrics is read
+TREE_SECONDS = 10.0  # how often a running role's process tree is taken
 STATUS_TRIES = 25  # replaces of the status file, 20 ms apart, while a reader holds it
 
 
@@ -213,6 +216,9 @@ class Supervisor:
             fields["load_s"] = self.load_seconds(name)
         self.started = _now()
         self.jobs: dict[str, _JobObject] = {}  # Windows: one per role, its tree
+        # elsewhere each role's tree as last seen, pid to start time: what
+        # it started in sessions of their own outlives it otherwise
+        self.trees: dict[str, dict[int, str]] = {}
         self.paused.update(r.name for r in roles_ if r.on_demand)
         self._drift_said: set[str] = set()  # said once a run, at its first start
         self._broker_said = False  # host.broker without a gpu command, said once
@@ -351,6 +357,7 @@ class Supervisor:
             )
         with self.lock:
             self.procs[role.name] = proc
+            self.trees[role.name] = {}
         self._set(
             role.name,
             state="starting" if role.health else "up",
@@ -420,7 +427,11 @@ class Supervisor:
             if proc is not None:
                 ready = role.health is None
                 leased = self._leased_argv(role) is not None
+                tree_at = time.monotonic() + 2 * self.tick
                 while proc.poll() is None:
+                    if time.monotonic() >= tree_at:
+                        self._remember_tree(role.name, proc)
+                        tree_at = time.monotonic() + TREE_SECONDS
                     if leased and not ready:
                         # its gpu run waits for the card: say so, and count
                         # its load time from the grant
@@ -443,6 +454,8 @@ class Supervisor:
                         self._loaded(role, proc, took)
                     if self.stopping.wait(self.tick):
                         break
+                if proc.poll() is not None:
+                    self._end_leftovers(role.name)
                 if self.stopping.is_set():
                     break
                 code = proc.returncode
@@ -1102,6 +1115,7 @@ class Supervisor:
         """End a role's process and whatever it started: the job on
         Windows, the session elsewhere (children were started in one of
         their own), then the process itself for good measure."""
+        self._remember_tree(name, proc)
         job = self.jobs.get(name)
         if job is not None and job.terminate():
             pass
@@ -1118,6 +1132,23 @@ class Supervisor:
                 proc.kill()
             with contextlib.suppress(subprocess.TimeoutExpired):
                 proc.wait(timeout=5)
+        self._end_leftovers(name)
+
+    def _remember_tree(self, name: str, proc: subprocess.Popen[bytes]) -> None:
+        """Add what runs below the role's process now to what it is known
+        to have started (``process.descendants``)."""
+        if proc.poll() is None:
+            self.trees[name] = {**self.trees.get(name, {}), **descendants(proc.pid)}
+
+    def _end_leftovers(self, name: str) -> None:
+        """End what the role started and left running when it ended: a
+        child in a session of its own is out of reach of the group's TERM
+        (marker's surya servers held 1.8 GB of the card for a day after
+        marker, 2026-12-03)."""
+        ended = end_leftovers(self.trees.pop(name, {}), grace=self.grace)
+        if ended:
+            pids = ", ".join(str(pid) for pid in ended)
+            self._say(f"{name}: ended {len(ended)} it left running (pid {pids})")
 
     def _stop_all(self) -> None:
         for role in reversed(self.roles):

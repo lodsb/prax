@@ -10,6 +10,7 @@ import contextlib
 import itertools
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -242,6 +243,73 @@ def _spawn_kwargs(*, detached: bool = False) -> dict[str, Any]:
             flags |= subprocess.CREATE_BREAKAWAY_FROM_JOB
         return {"creationflags": flags}
     return {"start_new_session": True}
+
+
+def _proc_start(pid: int) -> str | None:
+    """A process's start time from /proc (field 22, in clock ticks since
+    boot): with its pid, what tells it from a later process given the same
+    pid. None when it is gone or there is no /proc."""
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text()
+    except OSError:
+        return None
+    # the command name may hold spaces and parentheses: split after its end
+    return stat[stat.rfind(")") + 2 :].split()[19]
+
+
+def descendants(pid: int) -> dict[int, str]:
+    """Every live process below ``pid`` with its start time, from /proc;
+    empty where there is none (Windows has the role's job object). A child
+    that started a session of its own (``setsid``, as surya's servers do)
+    is still below its parent while the parent lives, and only then, so a
+    role's tree is taken while it runs (``Supervisor._remember_tree``)."""
+    if sys.platform == "win32":
+        return {}
+    children: dict[int, list[int]] = {}
+    starts: dict[int, str] = {}
+    try:
+        entries = os.listdir("/proc")
+    except OSError:
+        return {}
+    for entry in entries:
+        if not entry.isdigit():
+            continue
+        try:
+            stat = Path(f"/proc/{entry}/stat").read_text()
+        except OSError:
+            continue
+        fields = stat[stat.rfind(")") + 2 :].split()
+        children.setdefault(int(fields[1]), []).append(int(entry))
+        starts[int(entry)] = fields[19]
+    out: dict[int, str] = {}
+    todo = list(children.get(pid, []))
+    while todo:
+        child = todo.pop()
+        if child in out:
+            continue
+        out[child] = starts[child]
+        todo.extend(children.get(child, []))
+    return out
+
+
+def end_leftovers(tree: dict[int, str], grace: float = 10.0) -> list[int]:
+    """TERM each process of ``tree`` that still runs as the same process
+    (its start time unchanged), KILL what is left after ``grace`` seconds;
+    the pids it ended."""
+    alive = [pid for pid, start in tree.items() if _proc_start(pid) == start]
+    for pid in alive:
+        with contextlib.suppress(OSError):
+            os.kill(pid, signal.SIGTERM)
+    deadline = time.monotonic() + grace
+    left = alive
+    while left and time.monotonic() < deadline:
+        time.sleep(0.2)
+        left = [pid for pid in left if _proc_start(pid) == tree[pid]]
+    kill = getattr(signal, "SIGKILL", signal.SIGTERM)
+    for pid in left:
+        with contextlib.suppress(OSError):
+            os.kill(pid, kill)
+    return alive
 
 
 class _JobObject:

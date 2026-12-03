@@ -1107,3 +1107,55 @@ def test_a_person_s_swap_is_not_the_plan_s_to_end(
     door["now"] = {"llama-server": None}  # a person's "do it now"
     sup._groups()
     assert "card" not in sup.groups and "llama-server" not in sup.paused
+
+
+SPAWNER = """
+import subprocess, sys, time
+out, life = sys.argv[1], float(sys.argv[2])
+kid = subprocess.Popen(
+    [sys.executable, "-c", "import time; time.sleep(120)"], start_new_session=True
+)
+open(out, "w").write(str(kid.pid))
+time.sleep(life)
+"""
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="/proc")
+def test_what_a_role_started_in_a_session_of_its_own_ends_with_it(
+    data_dir: Path, tmp_path: Path
+) -> None:
+    """marker's surya servers call setsid: the group's TERM misses them, and
+    they held the card for a day after marker (2026-12-03). A role that
+    ends on its own and one that is stopped leave nothing running."""
+    data_dir.mkdir(parents=True, exist_ok=True)
+    script = tmp_path / "spawner.py"
+    script.write_text(SPAWNER, encoding="utf-8")
+    quits, stays = tmp_path / "quits.pid", tmp_path / "stays.pid"
+    roles = [
+        up.Role("quits", [PY, str(script), str(quits), "1.5"]),
+        up.Role("stays", [PY, str(script), str(stays), "120"]),
+    ]
+    said: list[str] = []
+    sup = up.Supervisor(
+        roles, data_dir=data_dir, say=said.append, tick=0.05, backoff=(60,)
+    )
+    thread = threading.Thread(target=sup.run, daemon=True)
+    thread.start()
+    try:
+        wait_for(lambda: quits.exists() and stays.exists())
+        left, kept = int(quits.read_text()), int(stays.read_text())
+        wait_for(lambda: any("quits: ended 1 it left running" in x for x in said))
+        assert _zombie(left)
+        assert Path(f"/proc/{kept}").exists()
+    finally:
+        assert up.stop(data_dir, wait=20)
+        thread.join(timeout=10)
+    wait_for(lambda: not Path(f"/proc/{kept}").exists() or _zombie(kept))
+
+
+def _zombie(pid: int) -> bool:
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text()
+    except OSError:
+        return True
+    return stat[stat.rfind(")") + 2] == "Z"
