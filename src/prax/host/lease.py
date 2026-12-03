@@ -12,17 +12,22 @@ run`` waits behind that job. Between its own roles ``prax up`` still
 decides who has the card (its groups and its plan); the lease is what the
 rest of the host sees.
 
-gpulease is a package beside prax (``gpu/``, ``pip install -e gpu``) and
-an optional one: without it the setting is said once and the roles start
-as before.
+gpulease is its own package (https://github.com/lodsb/gpulease), installed
+once per host so that every program on it shares one ``gpu`` and one lease
+table. prax imports none of it: it runs ``gpu run`` and reads ``gpu status
+--json``. The command is ``host.broker_command`` when set, else ``gpu`` on
+the PATH, else ``~/.local/bin/gpu`` (where ``uv tool install`` puts it,
+and not on a systemd unit's PATH). Without one the setting is said once and
+the roles start as before.
 """
 
 from __future__ import annotations
 
-import contextlib
-import importlib.util
-import sqlite3
-import sys
+import json
+import shlex
+import shutil
+import subprocess
+from pathlib import Path
 
 from prax import config
 from prax.host.roles import Role
@@ -34,8 +39,24 @@ def wanted() -> bool:
     return config.flag("host.broker", "PRAX_BROKER", False)
 
 
+STATUS_TIMEOUT_S = 10.0
+
+
+def command() -> list[str] | None:
+    """The ``gpu`` command as an argv prefix, or None when there is none."""
+    own = config.setting("host.broker_command", None, None)
+    if own:
+        words = shlex.split(str(own))
+        return [str(Path(words[0]).expanduser()), *words[1:]]
+    found = shutil.which("gpu")
+    if found:
+        return [found]
+    local = Path.home() / ".local" / "bin" / "gpu"
+    return [str(local)] if local.is_file() else None
+
+
 def available() -> bool:
-    return importlib.util.find_spec("gpulease") is not None
+    return command() is not None
 
 
 def priority() -> str:
@@ -47,10 +68,11 @@ def argv(role: Role) -> list[str] | None:
     not take the card or does not say what it needs of it."""
     if not role.group or not role.needs_vram_mb:
         return None
+    gpu = command()
+    if gpu is None:
+        return None
     return [
-        sys.executable,
-        "-m",
-        "gpulease",
+        *gpu,
         "run",
         "--vram",
         str(int(role.needs_vram_mb)),
@@ -68,11 +90,22 @@ def argv(role: Role) -> list[str] | None:
 
 def waiting(pid: int) -> bool | None:
     """Whether the ``gpu run`` of this pid still waits for its lease; None
-    when it has no lease (yet) or the table cannot be read."""
-    from gpulease.broker import Broker  # optional: only with host.broker
-
-    with contextlib.suppress(OSError, sqlite3.Error):
-        for held in Broker().leases():
-            if held.pid == pid:
-                return not held.held
+    when it has no lease (yet) or ``gpu status`` does not answer."""
+    gpu = command()
+    if gpu is None:
+        return None
+    try:
+        out = subprocess.run(
+            [*gpu, "status", "--json"],
+            capture_output=True,
+            text=True,
+            timeout=STATUS_TIMEOUT_S,
+            check=True,
+        ).stdout
+        leases = json.loads(out)["leases"]
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+        return None
+    for held in leases:
+        if held.get("pid") == pid:
+            return not held.get("held")
     return None

@@ -1,21 +1,33 @@
 """A card role under the card's broker (plan item AY 3, ``prax.host.lease``):
 with ``host.broker`` its server starts through ``gpu run``, waits while the
-card has no room, says so, and its lease ends with it."""
+card has no room, says so, and its lease ends with it. The live test needs
+gpulease's ``gpu`` on the host (github.com/lodsb/gpulease) and is skipped
+without it; prax imports nothing of it."""
 
 from __future__ import annotations
 
+import json
+import subprocess
 import sys
 import threading
 from pathlib import Path
+from typing import Any
 
 import pytest
-from gpulease.broker import Broker
 from test_up import _read_status, child, runs_of, wait_for
 
 from prax import config
 from prax.host import lease, up
 
-GPU = Path(__file__).parents[1] / "gpu"
+
+def _leases() -> list[dict[str, Any]]:
+    gpu = lease.command()
+    assert gpu is not None
+    out = subprocess.run(
+        [*gpu, "status", "--json"], capture_output=True, text=True, check=True
+    ).stdout
+    leases: list[dict[str, Any]] = json.loads(out)["leases"]
+    return leases
 
 
 @pytest.fixture()
@@ -34,11 +46,11 @@ def broker_host(
     smi.write_text(f"print(open({str(card)!r}).read())")
     monkeypatch.setenv("GPULEASE_DIR", str(tmp_path / "leases"))
     monkeypatch.setenv("GPULEASE_SMI", f"{sys.executable} {smi}")
-    monkeypatch.setenv("PYTHONPATH", str(GPU))
     return card
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="gpu run: Linux")
+@pytest.mark.skipif(not lease.available(), reason="no gpu command on this host")
 def test_a_card_role_starts_under_a_lease_and_waits_for_room(
     broker_host: Path, data_dir: Path, tmp_path: Path
 ) -> None:
@@ -59,31 +71,35 @@ def test_a_card_role_starts_under_a_lease_and_waits_for_room(
         wait_for(lambda: _read_status(data_dir)["roles"]["llama-server"].get("waits"))
         assert runs_of(mark) == 0
         assert any("waits for the card" in line for line in said)
-        [held] = Broker().leases()
-        assert held.name == "prax llama-server" and held.vram_mb == 4000
-        assert held.preemptable and not held.held
+        [held] = _leases()
+        assert held["name"] == "prax llama-server" and held["vram_mb"] == 4000
+        assert held["preemptable"] and not held["held"]
         broker_host.write_text("24000, 0")  # the other job ended
         wait_for(lambda: runs_of(mark) == 1)
         wait_for(
             lambda: not _read_status(data_dir)["roles"]["llama-server"].get("waits")
         )
-        assert [x.held for x in Broker().leases()] == [True]
+        assert [x["held"] for x in _leases()] == [True]
     finally:
         assert up.stop(data_dir, wait=20)
         thread.join(timeout=10)
-    wait_for(lambda: not Broker().leases())  # the lease ended with the server
+    wait_for(lambda: not _leases())  # the lease ended with the server
     pid = int(mark.read_text().split()[0])
     wait_for(lambda: not Path(f"/proc/{pid}").exists())  # and the server too
 
 
 def test_only_a_card_role_that_says_its_memory_takes_a_lease(
-    broker_host: Path,
+    broker_host: Path, data_dir: Path
 ) -> None:
+    (data_dir / config.CONFIG_NAME).write_text(
+        "host: {broker: true, broker_command: ~/bin/gpu --x}\n", encoding="utf-8"
+    )
     plain = up.Role("door", ["serve"])
     assert lease.argv(plain) is None
     assert lease.argv(up.Role("marker", ["m"], group="card")) is None
     got = lease.argv(up.Role("ocr", ["o", "--x"], group="card", needs_vram_mb=900))
     assert got is not None
+    assert got[:3] == [str(Path.home() / "bin" / "gpu"), "--x", "run"]
     assert got[-3:] == ["--", "o", "--x"]
     assert got[got.index("--priority") + 1] == "batch"
     assert got[got.index("--signal") + 1] == "TERM"
@@ -98,4 +114,4 @@ def test_without_gpulease_the_roles_start_as_before_and_it_is_said_once(
     role = up.Role("ocr", ["o"], group="card", needs_vram_mb=900)
     assert sup._leased_argv(role) is None
     assert sup._leased_argv(role) is None
-    assert sum("gpulease is not installed" in line for line in said) == 1
+    assert sum("no gpu command" in line for line in said) == 1

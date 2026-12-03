@@ -55,7 +55,8 @@ SECTIONS = (
     "sources",  # what the importers need: github user and token
     "run",  # what `prax up` keeps alive on this host (prax.host.up)
     "host",  # commit_reserve_mb: what a role's start must leave free; broker:
-    # a card role's server takes a lease of gpulease (prax.host.up)
+    # a card role's server takes a lease of gpulease, broker_command: its gpu
+    # command when not on the PATH (prax.host.lease)
     "budget",  # daily_usd, monthly_usd: what the paid steps may spend (prax.ml.budget)
     "schedule",  # the door's clock: maintain and backup (prax.host.schedule)
     "private",  # what looks personal (prax.wall.private); the owner's names
@@ -288,7 +289,7 @@ KEYS: dict[str, frozenset[str]] = {
         "extraction": ("min_part_chars", "part_chars", "standard_names", "world_dates"),
         "paths": ("backup", "llama_server", "models"),
         "sources": ("github.token", "github.user"),
-        "host": ("broker", "broker_priority", "commit_reserve_mb"),
+        "host": ("broker", "broker_command", "broker_priority", "commit_reserve_mb"),
         "budget": ("daily_usd", "monthly_usd"),
         "private": (
             "head",

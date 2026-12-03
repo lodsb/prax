@@ -215,7 +215,7 @@ class Supervisor:
         self.jobs: dict[str, _JobObject] = {}  # Windows: one per role, its tree
         self.paused.update(r.name for r in roles_ if r.on_demand)
         self._drift_said: set[str] = set()  # said once a run, at its first start
-        self._broker_said = False  # host.broker without gpulease, said once
+        self._broker_said = False  # host.broker without a gpu command, said once
         self._problems_said: set[str] = set()  # the catalog's, each said once
         self.log = logging.getLogger("prax.up")
         self._threads: list[threading.Thread] = []
@@ -371,8 +371,9 @@ class Supervisor:
             if not self._broker_said:
                 self._broker_said = True
                 self._say(
-                    "host.broker: gpulease is not installed (pip install -e gpu);"
-                    " the card's roles start without a lease"
+                    "host.broker: no gpu command (uv tool install"
+                    " git+https://github.com/lodsb/gpulease, or"
+                    " host.broker_command); the card's roles start without a lease"
                 )
             return None
         return lease.argv(role)

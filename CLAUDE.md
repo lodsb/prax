@@ -418,12 +418,14 @@ reference `docs/ask.md`.
   memory) and `wall` (tokens and what is personal). A new module goes
   into the package whose sentence it fits, and a package's `__init__`
   re-exports nothing: a caller writes `from prax.text import markup`.
-- `gpu/gpulease` is beside prax, not in it: the card's broker (plan item
-  AY 3), leases on one GPU for any process on the host (`gpu run`, `with
-  lease(...)`), its own `pyproject.toml`, the standard library only. It
-  imports nothing of prax (`tests/test_gpulease.py`). prax is its client
-  through the command line only: with `host.broker`, `prax up` starts a
-  card role under `gpu run` (`prax.host.lease`).
+- gpulease, the card's broker (plan item AY 3), is its own repository
+  (github.com/lodsb/gpulease): leases on one GPU for any process on the
+  host (`gpu run`, `with lease(...)`), installed once per host so every
+  program shares one `gpu` and one lease table. prax imports none of it
+  and is its client through the command line only: with `host.broker`,
+  `prax up` starts a card role under `gpu run` and reads `gpu status
+  --json` (`prax.host.lease`; the command is `host.broker_command`, else
+  `gpu` on the PATH, else `~/.local/bin/gpu`).
 - Python 3.11 or later, `pyproject.toml` with uv or pip, `pytest` for
   tests. The dev environment is a `.venv` in the repo root
   (`docs/howto.md`).
