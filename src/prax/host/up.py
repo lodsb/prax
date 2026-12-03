@@ -126,6 +126,8 @@ LOADS_KEPT = 5  # load times kept per role; the status says their median
 COMMIT_RESERVE_MB = 4096
 SWAPS_KEPT = 5000  # swap lines kept (a busy day makes a few dozen)
 IDLE_POLL = 30.0  # how often an idle-watched server's /metrics is read
+LEASE_SECONDS = 5.0  # how often a waiting lease is asked after (gpu status)
+BLOCKED_SECONDS = 300.0  # a wait this long beside unleased memory is said
 TREE_SECONDS = 10.0  # how often a running role's process tree is taken
 STATUS_TRIES = 25  # replaces of the status file, 20 ms apart, while a reader holds it
 
@@ -428,19 +430,39 @@ class Supervisor:
                 ready = role.health is None
                 leased = self._leased_argv(role) is not None
                 tree_at = time.monotonic() + 2 * self.tick
+                lease_at = began_wait = time.monotonic()
+                blocked_said = False
                 while proc.poll() is None:
                     if time.monotonic() >= tree_at:
                         self._remember_tree(role.name, proc)
                         tree_at = time.monotonic() + TREE_SECONDS
-                    if leased and not ready:
+                    if leased and not ready and time.monotonic() >= lease_at:
                         # its gpu run waits for the card: say so, and count
                         # its load time from the grant
-                        waits = lease.waiting(proc.pid)
+                        lease_at = time.monotonic() + LEASE_SECONDS
+                        waits, others = lease.waiting(proc.pid)
                         if waits:
                             if self.state[role.name].get("waits") is None:
                                 self._set(role.name, waits="the card")
                                 self._say(
                                     f"{role.name}: waits for the card (gpu status)"
+                                )
+                            if (
+                                others
+                                and not blocked_said
+                                and time.monotonic() - began_wait > BLOCKED_SECONDS
+                            ):
+                                blocked_said = True
+                                held = ", ".join(
+                                    f"pid {pid} ({mb} MiB)" for pid, mb in others
+                                )
+                                self._set(
+                                    role.name,
+                                    waits=f"the card, held without a lease by {held}",
+                                )
+                                self._say(
+                                    f"{role.name}: waits on the card's memory that"
+                                    f" no lease holds: {held}"
                                 )
                             began = time.monotonic()
                         elif waits is False:

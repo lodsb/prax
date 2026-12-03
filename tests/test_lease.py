@@ -115,3 +115,41 @@ def test_without_gpulease_the_roles_start_as_before_and_it_is_said_once(
     assert sup._leased_argv(role) is None
     assert sup._leased_argv(role) is None
     assert sum("no gpu command" in line for line in said) == 1
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="gpu run: Linux")
+@pytest.mark.skipif(not lease.available(), reason="no gpu command on this host")
+def test_a_long_wait_beside_memory_no_lease_holds_is_said(
+    broker_host: Path,
+    data_dir: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Marker's orphans held 1.8 GB and Strata's lease waited 22 hours with
+    one line said (2026-12-03): past BLOCKED_SECONDS the role says whose
+    memory it waits on."""
+    broker_host.write_text("24000, 22000")
+    apps = tmp_path / "apps.py"
+    apps.write_text("print('1, 22000')")  # init: no lease is above it
+    monkeypatch.setenv("GPULEASE_SMI_APPS", f"{sys.executable} {apps}")
+    monkeypatch.setattr(up, "BLOCKED_SECONDS", 0.0)
+    monkeypatch.setattr(up, "LEASE_SECONDS", 0.1)
+    _mark, argv = child(tmp_path, "server", 60)
+    role = up.Role(
+        "llama-server",
+        argv,
+        health="http://127.0.0.1:9/health",
+        group="card",
+        needs_vram_mb=4000,
+    )
+    said: list[str] = []
+    sup = up.Supervisor([role], data_dir=data_dir, say=said.append, tick=0.05)
+    thread = threading.Thread(target=sup.run, daemon=True)
+    thread.start()
+    try:
+        wait_for(lambda: any("no lease holds: pid 1 (22000 MiB)" in x for x in said))
+        waits = _read_status(data_dir)["roles"]["llama-server"]["waits"]
+        assert waits == "the card, held without a lease by pid 1 (22000 MiB)"
+    finally:
+        assert up.stop(data_dir, wait=20)
+        thread.join(timeout=10)

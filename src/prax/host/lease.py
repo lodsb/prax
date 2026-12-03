@@ -88,12 +88,14 @@ def argv(role: Role) -> list[str] | None:
     ]
 
 
-def waiting(pid: int) -> bool | None:
-    """Whether the ``gpu run`` of this pid still waits for its lease; None
-    when it has no lease (yet) or ``gpu status`` does not answer."""
+def waiting(pid: int) -> tuple[bool | None, list[tuple[int, int]]]:
+    """Whether the ``gpu run`` of this pid still waits for its lease (None
+    when it has no lease yet or ``gpu status`` does not answer), and the
+    card's processes no lease covers, pid and MiB: what a lease that cannot
+    fit beside them waits on for ever (gpulease 0.2 says them)."""
     gpu = command()
     if gpu is None:
-        return None
+        return None, []
     try:
         out = subprocess.run(
             [*gpu, "status", "--json"],
@@ -102,10 +104,12 @@ def waiting(pid: int) -> bool | None:
             timeout=STATUS_TIMEOUT_S,
             check=True,
         ).stdout
-        leases = json.loads(out)["leases"]
+        got = json.loads(out)
+        leases = got["leases"]
+        others = [(int(x["pid"]), int(x["used_mb"])) for x in got.get("unleased", [])]
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
-        return None
+        return None, []
     for held in leases:
         if held.get("pid") == pid:
-            return not held.get("held")
-    return None
+            return not held.get("held"), others
+    return None, others
