@@ -141,7 +141,10 @@ def test_parse_and_titles_through_the_door(
     # tests); here the parse alone
     monkeypatch.setenv("PRAX_CHOOSE_READER", "off")
     # a pdf the door only registered: the worker fetches the original and parses
-    pdf = Path("tests/fixtures/zotero/storage").rglob("*.pdf")
+    # sorted: rglob's order is the directory's, which differs between
+    # checkouts, and another of the fixture's papers has a caption with no
+    # picture, which asks for the crops (CI, 2026-12-04)
+    pdf = sorted(Path("tests/fixtures/zotero/storage").rglob("*.pdf"))
     src = next(iter(pdf), None)
     if src is None:
         pytest.skip("no fixture PDF")
