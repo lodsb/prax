@@ -3057,7 +3057,10 @@ that job. While an ask waits for such a server or holds it, `prax up`
 raises its lease to `interactive` (`gpu priority`, gpulease 0.3), so a
 batch job elsewhere does not have it stopped under a question; it goes
 back to `broker_priority` when the ask's hold ends, five minutes after
-the answer. `gpu status` lists who holds the card and who waits. prax
+the answer. The worker's reading of recordings, which runs on the card
+for minutes in a process of its own, takes a lease of 3,000 MiB too; one
+not granted in two minutes leaves the recordings for the next pass.
+`gpu status` lists who holds the card and who waits. prax
 finds `gpu` on the PATH or in `~/.local/bin`, and reads `gpu status
 --json`; it imports nothing of the package. Between
 its own roles, `prax up` still decides by its groups and its plan.

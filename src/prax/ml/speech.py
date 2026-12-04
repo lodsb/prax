@@ -55,6 +55,7 @@ MIN_SPAN_S = 2 * WINDOW_S  # a lone window of another kind joins its neighbours
 WORDS = ("speech", "sung")  # the kinds Whisper reads
 DOUBTFUL = -1.0  # a segment's mean log-probability below this is marked
 NEED_MB = 3000  # what both models take on the card, with room (1.8 GB peak)
+LEASE_WAIT_S = 120  # how long a reading waits for its lease on the card
 
 TAGGER = "MIT/ast-finetuned-audioset-10-10-0.4593"
 TAGGER_REVISION = "f826b80d28226b62986cc218e5cec390b1096902"
@@ -466,16 +467,29 @@ def read_files(paths: list[Path], where: str) -> list[dict[str, Any]]:
     """Each file read by a process of its own (``python -m
     prax.ml.speech``), which loads the models, reads them all and exits:
     the worker is resident, and torch and a CUDA context would otherwise
-    keep their RAM and some of the card for its whole life. Raises when
-    the process fails, and every file waits for the next pass."""
+    keep their RAM and some of the card for its whole life. On the card,
+    with ``host.broker``, the process runs under a lease of ``NEED_MB``
+    (``gpu run``, ``prax.host.lease``), so the rest of the host sees it
+    and no other job is started into its memory; a lease not granted in
+    ``LEASE_WAIT_S`` leaves the files for the next pass. Raises when the
+    process fails, and every file waits for the next pass."""
     import json
     import sys
 
-    out = subprocess.run(
-        [sys.executable, "-m", "prax.ml.speech", where, *map(str, paths)],
-        capture_output=True,
-        check=False,
-    )
+    from prax.host import lease
+
+    argv = [sys.executable, "-m", "prax.ml.speech", where, *map(str, paths)]
+    if where == "cuda" and lease.wanted():
+        argv = (
+            lease.wrap(
+                argv,
+                name="prax transcribe",
+                vram_mb=NEED_MB,
+                timeout_s=LEASE_WAIT_S,
+            )
+            or argv
+        )
+    out = subprocess.run(argv, capture_output=True, check=False)
     if out.returncode != 0:
         tail = out.stderr.decode("utf-8", "replace").strip()[-400:]
         raise RuntimeError(f"the reading process ended with {out.returncode}: {tail}")

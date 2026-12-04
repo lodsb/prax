@@ -224,3 +224,32 @@ def test_prax_up_raises_a_role_s_lease_while_an_ask_waits_on_it(
     finally:
         assert up.stop(data_dir, wait=20)
         thread.join(timeout=10)
+
+
+def test_a_recording_read_on_the_card_runs_under_a_lease(
+    broker_host: Path, data_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The worker's transcription child holds the card for minutes: under
+    ``gpu run`` on the card, so no job elsewhere starts into its memory;
+    plain on the CPU, and without the broker."""
+    from prax.ml import speech
+
+    ran: list[list[str]] = []
+
+    def run(argv: list[str], **_kw: Any) -> subprocess.CompletedProcess[bytes]:
+        ran.append(argv)
+        return subprocess.CompletedProcess(argv, 0, b"[{}]", b"")
+
+    monkeypatch.setattr(speech.subprocess, "run", run)
+    monkeypatch.setattr(lease, "command", lambda: ["gpu"])
+    speech.read_files([Path("a.wav")], "cuda")
+    speech.read_files([Path("a.wav")], "cpu")
+    (data_dir / config.CONFIG_NAME).write_text("host: {}\n", encoding="utf-8")
+    speech.read_files([Path("a.wav")], "cuda")
+    leased, cpu, plain = ran
+    assert leased[:2] == ["gpu", "run"]
+    assert leased[leased.index("--vram") + 1] == str(speech.NEED_MB)
+    assert leased[leased.index("--timeout") + 1] == f"{speech.LEASE_WAIT_S}s"
+    assert "--preemptable" not in leased
+    assert leased[leased.index("--") + 1 :] == plain
+    assert cpu[0] != "gpu" and plain[0] != "gpu"

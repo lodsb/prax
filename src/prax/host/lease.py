@@ -103,24 +103,44 @@ def argv(role: Role) -> list[str] | None:
     not take the card or does not say what it needs of it."""
     if not role.group or not role.needs_vram_mb:
         return None
+    return wrap(
+        role.argv,
+        name=f"prax {role.name}",
+        vram_mb=int(role.needs_vram_mb),
+        preemptable=True,
+    )
+
+
+def wrap(
+    command_: list[str],
+    *,
+    name: str,
+    vram_mb: int,
+    preemptable: bool = False,
+    timeout_s: float | None = None,
+) -> list[str] | None:
+    """A command under ``gpu run`` at the host's priority, or None without
+    a ``gpu`` command. ``timeout_s``: ``gpu run`` gives up waiting after
+    it and exits 75 without running the command (a pass that tries again
+    later rather than waiting behind a long job)."""
     gpu = command()
     if gpu is None:
         return None
-    return [
+    out = [
         *gpu,
         "run",
         "--vram",
-        str(int(role.needs_vram_mb)),
+        str(int(vram_mb)),
         "--name",
-        f"prax {role.name}",
+        name,
         "--priority",
         priority(),
-        "--preemptable",
-        "--signal",
-        SIGNAL,
-        "--",
-        *role.argv,
     ]
+    if preemptable:
+        out += ["--preemptable", "--signal", SIGNAL]
+    if timeout_s:
+        out += ["--timeout", f"{int(timeout_s)}s"]
+    return [*out, "--", *command_]
 
 
 def waiting(pid: int) -> tuple[bool | None, list[tuple[int, int]]]:
