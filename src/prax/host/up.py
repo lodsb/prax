@@ -201,6 +201,7 @@ class Supervisor:
         self.now: dict[str, Any] = {}  # the roles a person said do it now for
         self.ask_holds = False  # an ask keeps the card where it is …
         self.ask_role: str | None = None  # … with the role that answers it
+        self.asking: set[str] = set()  # roles an ask waits on or holds
         self.plan: list[dict[str, Any]] = []  # the door's plan: what goes next
         self._demand_at = 0.0
         # servers stopped for being quiet (``idle_minutes``), and per
@@ -410,6 +411,19 @@ class Supervisor:
             self.roles = [new if r.name == role.name else r for r in self.roles]
         return new
 
+    def _lease_priority(self, name: str, pid: int, now: str) -> str:
+        """The priority of the role's lease, changed when an ask began or
+        stopped waiting on its server or holding it: ``interactive`` while
+        it does, so a batch job elsewhere on the host does not have the
+        server stopped under a person's question, and the host's again
+        after (AY 3)."""
+        want = lease.priority_for(name in self.asking)
+        if want == now or not lease.set_priority(pid, want):
+            return now  # unchanged, or its gpu run has no lease yet: again later
+        why = "an ask waits on it or holds it" if want != lease.priority() else "no ask"
+        self._say(f"{name}: its lease at {want} ({why})")
+        return want
+
     def _keep(self, role: Role) -> None:
         failures = 0
         while not self.stopping.is_set():
@@ -430,8 +444,11 @@ class Supervisor:
                 ready = role.health is None
                 leased = self._leased_argv(role) is not None
                 tree_at = time.monotonic() + 2 * self.tick
-                lease_at = began_wait = time.monotonic()
+                lease_at = began_wait = prio_at = time.monotonic()
                 blocked_said = False
+                # the lease's priority as gpu run asked it; raised while an
+                # ask waits on the server or holds it (_lease_priority)
+                prio = lease.priority() if leased else None
                 while proc.poll() is None:
                     if time.monotonic() >= tree_at:
                         self._remember_tree(role.name, proc)
@@ -468,6 +485,9 @@ class Supervisor:
                         elif waits is False:
                             leased = False
                             self._set(role.name, waits=None)
+                    if prio is not None and time.monotonic() >= prio_at:
+                        prio_at = time.monotonic() + LEASE_SECONDS
+                        prio = self._lease_priority(role.name, proc.pid, prio)
                     if not ready and healthy(role.health or ""):
                         ready = True
                         took = time.monotonic() - began
@@ -1073,6 +1093,7 @@ class Supervisor:
         self.now = said.get("now") or {}
         self.ask_holds = bool(said.get("ask_holds"))
         self.ask_role = said.get("ask_role")
+        self.asking = set(said.get("asking") or [])
         self.plan = [
             row
             for row in (said.get("plan") or {}).get("groups") or []

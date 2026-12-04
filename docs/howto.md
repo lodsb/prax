@@ -3053,7 +3053,11 @@ run` too. Such a role starts once the card has room and shows `waits for
 the card` in `prax up --status` meanwhile. Its lease is preemptable with
 TERM, so a job of higher priority (`--priority person` or `interactive`)
 has the server stopped; `prax up` starts it again, and it waits behind
-that job. `gpu status` lists who holds the card and who waits. prax
+that job. While an ask waits for such a server or holds it, `prax up`
+raises its lease to `interactive` (`gpu priority`, gpulease 0.3), so a
+batch job elsewhere does not have it stopped under a question; it goes
+back to `broker_priority` when the ask's hold ends, five minutes after
+the answer. `gpu status` lists who holds the card and who waits. prax
 finds `gpu` on the PATH or in `~/.local/bin`, and reads `gpu status
 --json`; it imports nothing of the package. Between
 its own roles, `prax up` still decides by its groups and its plan.

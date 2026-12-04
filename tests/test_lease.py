@@ -153,3 +153,74 @@ def test_a_long_wait_beside_memory_no_lease_holds_is_said(
     finally:
         assert up.stop(data_dir, wait=20)
         thread.join(timeout=10)
+
+
+def test_a_lease_is_raised_while_an_ask_waits_on_its_server(
+    broker_host: Path, data_dir: Path
+) -> None:
+    """``interactive`` while an ask waits on the server or holds it, the
+    host's priority otherwise, and never lowered below it."""
+    assert lease.priority_for(False) == "batch"
+    assert lease.priority_for(True) == "interactive"
+    (data_dir / config.CONFIG_NAME).write_text(
+        "host: {broker: true, broker_priority: person}\n", encoding="utf-8"
+    )
+    assert lease.priority_for(True) == "person"
+
+
+def test_the_door_names_the_roles_an_ask_waits_on_or_holds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from prax import work
+
+    monkeypatch.setattr(work, "role_of_step", lambda step: f"server-{step}")
+    monkeypatch.setattr(work, "_wanted", {})
+    monkeypatch.setitem(work._asks, "running", 0)
+    monkeypatch.setitem(work._asks, "ended", float("-inf"))
+    assert work.asking_roles() == []
+    work.want("ask@big", [1])
+    work.want("titles", [2])  # a step's wait is not an ask's
+    assert work.asking_roles() == ["server-ask@big"]
+    monkeypatch.setattr(work, "_wanted", {})
+    with work.asking():
+        assert work.asking_roles() == ["server-ask"]
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="gpu run: Linux")
+@pytest.mark.skipif(not lease.available(), reason="no gpu command on this host")
+def test_prax_up_raises_a_role_s_lease_while_an_ask_waits_on_it(
+    broker_host: Path,
+    data_dir: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    gpu = lease.command()
+    assert gpu is not None
+    has = subprocess.run([*gpu, "priority", "--help"], check=False, capture_output=True)
+    if has.returncode != 0:
+        pytest.skip("gpulease before 0.3: no gpu priority")
+    monkeypatch.setattr(up, "LEASE_SECONDS", 0.1)
+    _mark, argv = child(tmp_path, "server", 60)
+    role = up.Role(
+        "llama-server",
+        argv,
+        health="http://127.0.0.1:9/health",
+        group="card",
+        needs_vram_mb=4000,
+    )
+    said: list[str] = []
+    sup = up.Supervisor([role], data_dir=data_dir, say=said.append, tick=0.05)
+    sup._ask_demand = lambda: None  # type: ignore[method-assign]
+    thread = threading.Thread(target=sup.run, daemon=True)
+    thread.start()
+    try:
+        wait_for(lambda: [x["priority"] for x in _leases()] == ["batch"])
+        sup.asking = {"llama-server"}
+        wait_for(lambda: [x["priority"] for x in _leases()] == ["interactive"])
+        assert any("lease at interactive" in line for line in said)
+        sup.asking = set()
+        wait_for(lambda: [x["priority"] for x in _leases()] == ["batch"])
+        assert any("lease at batch (no ask)" in line for line in said)
+    finally:
+        assert up.stop(data_dir, wait=20)
+        thread.join(timeout=10)

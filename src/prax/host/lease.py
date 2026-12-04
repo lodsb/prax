@@ -8,9 +8,12 @@ host took a lease (a training run, a bench), and its lease ends with it.
 The lease is preemptable with TERM, at ``host.broker_priority`` (``batch``
 by default): a waiter of higher priority (a person's job, an interactive
 one) has the server stopped; ``prax up`` starts it again, and its ``gpu
-run`` waits behind that job. Between its own roles ``prax up`` still
-decides who has the card (its groups and its plan); the lease is what the
-rest of the host sees.
+run`` waits behind that job. While an ask waits on the server or holds it
+(``work.asking_roles``, in the door's demand) the lease is raised to
+``interactive`` with ``gpu priority`` and lowered again after, so a batch
+job elsewhere does not stop it under a person's question. Between its own
+roles ``prax up`` still decides who has the card (its groups and its
+plan); the lease is what the rest of the host sees.
 
 gpulease is its own package (https://github.com/lodsb/gpulease), installed
 once per host so that every program on it shares one ``gpu`` and one lease
@@ -61,6 +64,38 @@ def available() -> bool:
 
 def priority() -> str:
     return str(config.setting("host.broker_priority", None, "batch"))
+
+
+RANKS = ("background", "batch", "interactive", "person")  # gpulease's, lowest first
+
+
+def priority_for(asking: bool) -> str:
+    """The priority a card role's lease should have now: ``interactive``
+    while an ask waits on its server or holds it, else the host's; never
+    below the host's."""
+    base = priority()
+    if not asking or base not in RANKS:
+        return base
+    return RANKS[max(RANKS.index(base), RANKS.index("interactive"))]
+
+
+def set_priority(pid: int, name: str) -> bool:
+    """``gpu priority``: the lease of the ``gpu run`` of this pid at that
+    priority, waiting or held (gpulease 0.3). False when it has no lease
+    yet, or the command fails or is older."""
+    gpu = command()
+    if gpu is None:
+        return False
+    try:
+        done = subprocess.run(
+            [*gpu, "priority", str(pid), name],
+            check=False,
+            capture_output=True,
+            timeout=STATUS_TIMEOUT_S,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return done.returncode == 0
 
 
 def argv(role: Role) -> list[str] | None:

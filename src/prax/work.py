@@ -269,6 +269,19 @@ def ask_holds() -> bool:
         )
 
 
+def asking_roles() -> list[str]:
+    """The roles an ask waits on (it found its server gone) or holds now:
+    the ones whose lease on the card ``prax up`` raises to
+    ``interactive`` (``prax.host.lease``), so a batch job elsewhere on the
+    host does not have a server stopped under a person's question."""
+    out = {role for (role, step) in wanted_steps() if step == "ask"}
+    if ask_holds():
+        role = ask_role()
+        if role:
+            out.add(role)
+    return sorted(out)
+
+
 # a person's "do it now" (``POST /work/now``): role -> (action, until).
 # The supervisor gives that role the card at its next look at the
 # demand, unless an ask holds it. It stands until nothing of it waits
@@ -403,6 +416,7 @@ def demand(con: Any) -> dict[str, Any]:
         "now": _settle_now(groups),
         "ask_holds": ask_holds(),
         "ask_role": ask_role(),
+        "asking": asking_roles(),
     }
 
 
