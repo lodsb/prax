@@ -294,3 +294,54 @@ def test_a_card_that_does_not_answer_is_said_once_and_tried_slowly(
     finally:
         assert up.stop(data_dir, wait=20)
         thread.join(timeout=10)
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="gpu run: Linux")
+@pytest.mark.skipif(not lease.available(), reason="no gpu command on this host")
+def test_a_role_that_answers_soon_after_its_grant_no_longer_waits(
+    broker_host: Path,
+    data_dir: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The wait is said from gpu status every LEASE_SECONDS; a server that
+    answers between two looks is up, and its status says no wait (the
+    review of 2026-12-05)."""
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    class Health(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"ok")
+
+        def log_message(self, *args: Any) -> None:
+            pass
+
+    broker_host.write_text("24000, 22000")
+    monkeypatch.setattr(up, "LEASE_SECONDS", 30.0)  # no look after the grant
+    srv = HTTPServer(("127.0.0.1", 0), Health)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    mark, argv = child(tmp_path, "server", 60)
+    role = up.Role(
+        "llama-server",
+        argv,
+        health=f"http://127.0.0.1:{srv.server_port}/health",
+        group="card",
+        needs_vram_mb=4000,
+    )
+    real = up.healthy
+    monkeypatch.setattr(up, "healthy", lambda url: runs_of(mark) > 0 and real(url))
+    sup = up.Supervisor([role], data_dir=data_dir, say=lambda _l: None, tick=0.05)
+    thread = threading.Thread(target=sup.run, daemon=True)
+    thread.start()
+    try:
+        status = lambda: _read_status(data_dir)["roles"]["llama-server"]
+        wait_for(lambda: status().get("waits"))
+        broker_host.write_text("24000, 0")
+        wait_for(lambda: status()["state"] == "up", seconds=40)
+        assert status().get("waits") is None
+    finally:
+        up.stop(data_dir, wait=20)
+        thread.join(timeout=10)
+        srv.shutdown()

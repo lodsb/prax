@@ -117,13 +117,17 @@ class ModelSpec:
         """Whether a grammar sent with a request holds the reply to it.
         llama-server does; a server of another command (Strata) and a keyed
         API ignore it, and their replies are checked against it afterwards
-        and sent back once (``OpenAIRuntime.chat``, plan item AW 2).
+        and sent back once (``OpenAIRuntime.chat``, plan item AW 2). A key
+        on a server prax starts is llama-server's ``--api-key`` on a LAN
+        address (``host.roles``), not a hosted API.
         ``grammar: true`` or ``false`` in the model's entry says otherwise."""
         if self.grammar_ is not None:
             return self.grammar_
         if self.kind != "openai":
             return False
-        return "command" not in dict(self.serve) and not self.api_key_env
+        if self.serve:
+            return "command" not in dict(self.serve)
+        return not self.api_key_env
 
     @property
     def paid(self) -> bool:

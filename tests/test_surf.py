@@ -915,3 +915,25 @@ def test_a_question_may_ask_its_answer_to_think(
     assert sent[0]["reasoning_effort"] == "none"
     with pytest.raises(ValueError, match="serve.thinking"):
         ask.answerer_for(llama, think=True)
+
+
+def test_a_step_s_argument_the_store_cannot_take_is_that_step_s_error(
+    con: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A document id past SQLite's integers, as a line or a call, ends
+    neither the surf nor the ask (the review of 2026-12-05)."""
+    _library(con)
+    a = ask.StubAnswerer(["note: x\nread: doc 99999999999999999999"])
+    r = ask.ask(con, "reverb delay matrix", answerer=a, steps=4, tokens=4000)
+    assert any(st["result"].startswith("error:") for st in r["trail"])
+    assert r["answer"]
+    _calls(monkeypatch)
+    replies = [{"content": "", "tool_calls": [_call("read", {"doc": 10**20})]}]
+    r = ask.ask(
+        con,
+        "reverb delay matrix",
+        answerer=ask.StubAnswerer(calls=replies),
+        steps=4,
+        tokens=4000,
+    )
+    assert any(st["result"].startswith("error:") for st in r["trail"])

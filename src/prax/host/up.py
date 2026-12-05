@@ -536,7 +536,9 @@ class Supervisor:
                     if not ready and healthy(role.health or ""):
                         ready = True
                         took = time.monotonic() - began
-                        self._set(role.name, state="up")
+                        # answering, it has the card: a wait said before
+                        # the grant was seen is over (the review of 12-05)
+                        self._set(role.name, state="up", waits=None)
                         self._say(f"{role.name}: up ({took:.0f} s from start)")
                         self._loaded(role, proc, took)
                     if self.stopping.wait(self.tick):

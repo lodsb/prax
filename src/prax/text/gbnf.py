@@ -67,6 +67,9 @@ class Alt:
 Node = Lit | Cls | Ref | Rep | Seq | Alt
 
 
+END = "the end"  # what a miss expects, or finds, past the last character
+
+
 class GrammarError(ValueError):
     """The grammar itself cannot be read."""
 
@@ -243,7 +246,7 @@ class Miss:
     found: str
 
     def __str__(self) -> str:
-        want = ", ".join(self.expected[:8]) or "the end"
+        want = ", ".join(self.expected[:8]) or END
         if len(self.expected) > 8:
             want += f" (or {len(self.expected) - 8} more)"
         return (
@@ -273,8 +276,11 @@ class Grammar:
         """None when the whole text follows the grammar, else where it
         stops following it."""
         m = _Match(self.rules, text)
-        if len(text) in m.ends(self.rules[self.root], 0):
+        ends = m.ends(self.rules[self.root], 0)
+        if len(text) in ends:
             return None
+        if ends:  # the grammar is done before the text is: more was written
+            m.expect(max(ends), END)
         return m.miss()
 
     def follows(self, text: str) -> bool:
@@ -310,10 +316,15 @@ class _Match:
         self.wanted: set[str] = set()
 
     def _tried(self, at: int, what: Lit | Cls) -> None:
+        self.expect(at, _show(what))
+
+    def expect(self, at: int, shown: str) -> None:
+        """What the grammar would have taken at ``at``; the farthest
+        offset tried is where the text stops following it."""
         if at > self.far:
             self.far, self.wanted = at, set()
         if at == self.far:
-            self.wanted.add(_show(what))
+            self.wanted.add(shown)
 
     def ends(self, node: Node, at: int) -> frozenset[int]:
         key = (id(node), at)
@@ -329,11 +340,10 @@ class _Match:
         if isinstance(node, Lit):
             if t.startswith(node.text, at):
                 return frozenset((at + len(node.text),))
-            # the miss is where the literal and the text part
-            k = 0
-            while at + k < len(t) and k < len(node.text) and t[at + k] == node.text[k]:
-                k += 1
-            self._tried(at + k, Lit(node.text[k:]) if k else node)
+            # the miss is where the literal begins, the whole literal shown:
+            # "rel=claims" is told the relations, not the tails of those
+            # that begin with a c (2026-12-05)
+            self._tried(at, node)
             return frozenset()
         if isinstance(node, Cls):
             if at < len(t) and node.matches(t[at]):
@@ -392,5 +402,5 @@ class _Match:
         before = self.text[:at]
         line = before.count("\n") + 1
         column = at - (before.rfind("\n") + 1) + 1
-        found = repr(self.text[at : at + 20]) if at < len(self.text) else "the end"
+        found = repr(self.text[at : at + 20]) if at < len(self.text) else END
         return Miss(at, line, column, tuple(sorted(self.wanted)), found)

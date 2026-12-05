@@ -54,6 +54,23 @@ def test_a_miss_says_where_and_what_was_expected() -> None:
     assert miss is not None and "'\\n'" in miss.expected and miss.found == "the end"
 
 
+def test_a_text_that_goes_on_past_the_grammar_is_told_where_it_should_end() -> None:
+    g = gbnf.Grammar("root ::= [a-c]{2,3}")
+    miss = g.check("abcd")
+    assert miss is not None and miss.column == 4 and miss.expected == (gbnf.END,)
+    assert "expected the end" in str(miss)
+    g = gbnf.Grammar(worlddates.grammar(ontology.current()))
+    miss = g.check("none\n\nNone of the sentences dates a fact.\n")
+    assert miss is not None and (miss.line, miss.column) == (2, 1)
+
+
+def test_a_word_off_the_list_is_shown_the_whole_alternatives() -> None:
+    g = gbnf.Grammar('root ::= "rel=" ("calls" | "cites" | "uses") "\\n"\n')
+    miss = g.check("rel=claims\n")
+    assert miss is not None and miss.column == 5
+    assert set(miss.expected) == {"'calls'", "'cites'", "'uses'"}
+
+
 def test_an_undefined_rule_and_a_broken_grammar_are_refused() -> None:
     with pytest.raises(gbnf.GrammarError, match="nothing"):
         gbnf.Grammar("root ::= nothing\n")
@@ -181,6 +198,8 @@ def test_which_servers_take_a_grammar() -> None:
     assert spec(serve={"path": "x.gguf"}).takes_grammar
     assert not spec(serve={"command": ["strata"]}).takes_grammar
     assert not spec(api_key_env="KEY").takes_grammar  # a hosted API
+    # a llama-server prax starts on a LAN address, behind --api-key
+    assert spec(serve={"path": "x.gguf"}, api_key_env="KEY").takes_grammar
     assert spec(serve={"command": ["strata"]}, grammar=True).takes_grammar
     assert not spec(grammar=False).takes_grammar
     assert models.runtime(spec(serve={"command": ["s"]})).grammar_honoured is False

@@ -852,7 +852,14 @@ def act(
     elif action in PACK_TOOLS and not s.tools:
         result = f"{action} is not available here"
     else:
-        result, added = DO[action](con, s, arg)
+        try:
+            result, added = DO[action](con, s, arg)
+        except (ValueError, OverflowError, sqlite3.Error) as exc:
+            # the argument is the model's: a document id past SQLite's
+            # integers failed the whole ask, every step read lost (the
+            # review of 2026-12-05); it is the step's answer instead
+            logging.getLogger("prax.surf").warning("%s %r: %s", action, arg, exc)
+            result, added = f"error: {exc}", []
         if action in PACK_TOOLS:
             s.worked.append(f"{action}: {' '.join(arg.split())}\n  -> {result}")
     if not added:
