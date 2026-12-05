@@ -39,6 +39,7 @@ from __future__ import annotations
 import base64
 import contextlib
 import json
+import logging
 import os
 import re
 import time
@@ -52,6 +53,8 @@ from typing import Any, Protocol
 from urllib.parse import urlparse
 
 from prax import config
+
+log = logging.getLogger(__name__)
 
 CONFIG_NAME = "prax.yaml"
 KINDS = ("claude", "openai", "stub")
@@ -105,6 +108,22 @@ class ModelSpec:
     # how `prax up` starts the server for this model (openai kind, on this
     # machine): the slots, the projector, what stays in RAM (prax.host.up)
     serve: tuple[tuple[str, Any], ...] = field(default_factory=tuple)
+    # whether the server holds the model to a GBNF grammar while it samples
+    # (``grammar:``); None follows from the server (``takes_grammar``)
+    grammar_: bool | None = None
+
+    @property
+    def takes_grammar(self) -> bool:
+        """Whether a grammar sent with a request holds the reply to it.
+        llama-server does; a server of another command (Strata) and a keyed
+        API ignore it, and their replies are checked against it afterwards
+        and sent back once (``OpenAIRuntime.chat``, plan item AW 2).
+        ``grammar: true`` or ``false`` in the model's entry says otherwise."""
+        if self.grammar_ is not None:
+            return self.grammar_
+        if self.kind != "openai":
+            return False
+        return "command" not in dict(self.serve) and not self.api_key_env
 
     @property
     def paid(self) -> bool:
@@ -242,6 +261,7 @@ def _spec_from(name: str, raw: dict[str, Any]) -> ModelSpec:
         "price",
         "paid",
         "serve",
+        "grammar",
     }
     if kind == "openai" and not (raw.get("base_url") and raw.get("model")):
         raise ConfigError(
@@ -268,6 +288,7 @@ def _spec_from(name: str, raw: dict[str, Any]) -> ModelSpec:
         thinking=_thinking(raw.get("thinking"), f"model {name!r}"),
         price=(float(price[0]), float(price[1])) if price else None,
         paid_=None if raw.get("paid") is None else bool(raw.get("paid")),
+        grammar_=None if raw.get("grammar") is None else bool(raw.get("grammar")),
         params=tuple(sorted((k, v) for k, v in raw.items() if k not in known)),
         # a list (extra, command) as a tuple: the spec keys the runtime cache
         serve=tuple(
@@ -490,6 +511,7 @@ class OpenAIRuntime:
     api_key_env: str | None = None
     timeout: float = OPENAI_TIMEOUT
     thinking: str | None = None  # ModelSpec.thinking
+    grammar_honoured: bool = True  # ModelSpec.takes_grammar
 
     def count_tokens(self, text: str) -> int | None:
         """What this server makes of the text, through llama.cpp's
@@ -553,10 +575,54 @@ class OpenAIRuntime:
             body["stop"] = stop
         if repeat_penalty != 1.0:
             body["repeat_penalty"] = repeat_penalty
-        if grammar:
+        if grammar and self.grammar_honoured:
             body["grammar"] = grammar
         message, usage = self._complete(body, record, think_tokens)
-        return (message.get("content") or "").strip(), usage
+        reply = message.get("content") or ""
+        if grammar and not self.grammar_honoured:
+            reply, usage = self._mend(body, reply, usage, grammar, record, think_tokens)
+        return reply.strip(), usage
+
+    def _mend(
+        self,
+        body: dict[str, Any],
+        reply: str,
+        usage: dict[str, int],
+        grammar: str,
+        record: bool,
+        think_tokens: int | None,
+    ) -> tuple[str, dict[str, int]]:
+        """A server that ignores the grammar (``grammar_honoured`` False):
+        the reply checked against it, and one that does not follow it sent
+        back once with where it stopped following it (plan item AW 2). The
+        second reply is the answer whether it follows or not; the step's
+        own parser and the review queue take it from there."""
+        miss = format_miss(grammar, reply)
+        FORMAT["checked"] += 1
+        if miss is None:
+            return reply, usage
+        FORMAT["missed"] += 1
+        log.info("%s: a reply off its format, sent back once (%s)", self.name, miss)
+        again = {
+            **body,
+            "messages": [
+                *body["messages"],
+                {"role": "assistant", "content": reply},
+                {
+                    "role": "user",
+                    "content": (
+                        f"Your reply does not follow the required format at {miss}."
+                        " Write the whole reply again, exactly in the format asked"
+                        " for, and nothing else."
+                    ),
+                },
+            ],
+        }
+        message, more = self._complete(again, record, think_tokens)
+        second = message.get("content") or ""
+        if format_miss(grammar, second) is None:
+            FORMAT["mended"] += 1
+        return second, {k: usage.get(k, 0) + more.get(k, 0) for k in usage}
 
     def converse(
         self,
@@ -626,6 +692,37 @@ class OpenAIRuntime:
 
     def _key(self) -> str | None:
         return os.environ.get(self.api_key_env) if self.api_key_env else None
+
+
+# what the check of a server that ignores grammars found, since the
+# process started: replies checked, off their format, and mended by the
+# one retry (AW 2; read by a measurement, and by the log)
+FORMAT = {"checked": 0, "missed": 0, "mended": 0}
+
+
+@cache
+def _grammar(text: str) -> Any:
+    from prax.text import gbnf
+
+    try:
+        return gbnf.Grammar(text)
+    except gbnf.GrammarError as exc:
+        log.warning("a grammar prax sends does not read: %s", exc)
+        return None
+
+
+def format_miss(grammar: str, reply: str) -> Any:
+    """Where ``reply`` stops following ``grammar`` (a ``gbnf.Miss``), or
+    None when it follows it. A reply's surrounding white space is the
+    server's, so a reply that follows once its trailing line end is put
+    back follows; a grammar that does not read checks nothing."""
+    g = _grammar(grammar)
+    if g is None:
+        return None
+    text = reply.strip()
+    if g.follows(text + "\n") or g.follows(text):
+        return None
+    return g.check(text + "\n")
 
 
 def _data_url(data: bytes, media_type: str) -> str:
@@ -1069,7 +1166,13 @@ def claude_usage(u: Any) -> dict[str, int]:
 def _runtime(s: ModelSpec) -> Any:
     if s.kind == "openai":
         assert s.base_url is not None and s.model is not None
-        return OpenAIRuntime(s.base_url, s.model, s.api_key_env, thinking=s.thinking)
+        return OpenAIRuntime(
+            s.base_url,
+            s.model,
+            s.api_key_env,
+            thinking=s.thinking,
+            grammar_honoured=s.takes_grammar,
+        )
     if s.kind == "claude":
         assert s.model is not None
         return ClaudeRuntime(s.model, effort=s.effort)

@@ -3194,6 +3194,26 @@ experts of the layers kept on the CPU, the buffers) at the same tokens
 per second, and the machine had 3.6 GB more available at once. `trim:
 false` keeps them.
 
+### A server that ignores the grammar
+
+Extraction, the dates, the genres and the ask's steps send llama-server a
+GBNF grammar, which holds the model to the step's format while it writes.
+A server without a grammar decoder ignores it: Strata, or an API. prax
+then checks the reply against the same grammar (`prax.text.gbnf`), and a
+reply that does not follow it goes back to the model once, with the line
+and column where it stopped following the format and what was expected
+there. The second reply is used as it comes; the step's own parser and
+the review queue deal with what is still wrong.
+
+Which servers honour a grammar follows from the model's entry. A
+llama-server does. A server that `prax up` starts with a `command:` of
+its own does not, and neither does a model behind `api_key_env`.
+`grammar: true` or `grammar: false` in the entry says otherwise:
+
+    models:
+      strata-flash: {kind: openai, base_url: http://127.0.0.1:8081/v1, …,
+                     grammar: false}   # what follows from its command anyway
+
 ### Models that cost money: the ledger and the budget
 
 A host whose steps are somebody's API has no card to run out of; it has
