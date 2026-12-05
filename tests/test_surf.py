@@ -282,7 +282,7 @@ def test_a_failing_model_still_answers_from_what_was_read(
     _library(con)
 
     class Broken(ask.StubAnswerer):
-        def step(self, system: str, user: str, *, grammar: str | None = None):  # type: ignore[override]
+        def step(self, system: str, user: str, **_kw: object):  # type: ignore[override]
             raise RuntimeError("server gone")
 
     r = ask.ask(con, "reverb", answerer=Broken(), steps=4, tokens=4000)

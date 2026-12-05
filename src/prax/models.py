@@ -45,7 +45,7 @@ import re
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from functools import cache
 from pathlib import Path
@@ -481,6 +481,7 @@ class Runtime(Protocol):
         stop: list[str] | None = None,
         record: bool = True,
         images: Sequence[tuple[str, bytes]] = (),
+        check: Callable[[str], str | None] | None = None,
     ) -> tuple[str, dict[str, int]]: ...
 
 
@@ -546,8 +547,13 @@ class OpenAIRuntime:
         images: Sequence[tuple[str, bytes]] = (),
         record: bool = True,
         think_tokens: int | None = None,
+        check: Callable[[str], str | None] | None = None,
     ) -> tuple[str, dict[str, int]]:
-        """``think_tokens`` caps a thinking model's reasoning, as in
+        """``check`` says what the caller cannot read in a reply, in words
+        for the model, or None when it can: on a server that ignores the
+        grammar it is what a reply is held to in place of the whole grammar
+        (the surf's parser reads a step without its note; AW 2, 2026-12-05).
+        ``think_tokens`` caps a thinking model's reasoning, as in
         ``converse``. ``record=False`` keeps what a keyed server's call used out of
         the ledger's accumulator, for a caller that carries the usage home
         itself (an ``Extraction``'s), as ``ClaudeRuntime.create`` has it.
@@ -580,7 +586,8 @@ class OpenAIRuntime:
         message, usage = self._complete(body, record, think_tokens)
         reply = message.get("content") or ""
         if grammar and not self.grammar_honoured:
-            reply, usage = self._mend(body, reply, usage, grammar, record, think_tokens)
+            wrong = check or (lambda text: _miss_said(grammar, text))
+            reply, usage = self._mend(body, reply, usage, wrong, record, think_tokens)
         return reply.strip(), usage
 
     def _mend(
@@ -588,16 +595,17 @@ class OpenAIRuntime:
         body: dict[str, Any],
         reply: str,
         usage: dict[str, int],
-        grammar: str,
+        wrong: Callable[[str], str | None],
         record: bool,
         think_tokens: int | None,
     ) -> tuple[str, dict[str, int]]:
         """A server that ignores the grammar (``grammar_honoured`` False):
-        the reply checked against it, and one that does not follow it sent
-        back once with where it stopped following it (plan item AW 2). The
-        second reply is the answer whether it follows or not; the step's
-        own parser and the review queue take it from there."""
-        miss = format_miss(grammar, reply)
+        the reply checked (``wrong``: against the grammar, or the caller's
+        own check), and one that fails it sent back once with what is wrong
+        (plan item AW 2). The second reply is the answer whether it passes
+        or not; the step's own parser and the review queue take it from
+        there."""
+        miss = wrong(reply)
         FORMAT["checked"] += 1
         if miss is None:
             return reply, usage
@@ -611,7 +619,7 @@ class OpenAIRuntime:
                 {
                     "role": "user",
                     "content": (
-                        f"Your reply does not follow the required format at {miss}."
+                        f"Your reply does not follow the required format ({miss})."
                         " Write the whole reply again, exactly in the format asked"
                         " for, and nothing else."
                     ),
@@ -620,7 +628,7 @@ class OpenAIRuntime:
         }
         message, more = self._complete(again, record, think_tokens)
         second = message.get("content") or ""
-        if format_miss(grammar, second) is None:
+        if wrong(second) is None:
             FORMAT["mended"] += 1
         return second, {k: usage.get(k, 0) + more.get(k, 0) for k in usage}
 
@@ -723,6 +731,12 @@ def format_miss(grammar: str, reply: str) -> Any:
     if g.follows(text + "\n") or g.follows(text):
         return None
     return g.check(text + "\n")
+
+
+def _miss_said(grammar: str, reply: str) -> str | None:
+    """``format_miss`` in words for the model, or None."""
+    miss = format_miss(grammar, reply)
+    return None if miss is None else str(miss)
 
 
 def _data_url(data: bytes, media_type: str) -> str:
@@ -1125,8 +1139,10 @@ class ClaudeRuntime:
         cache_system: bool = False,
         effort: str | None = None,
         record: bool = True,
+        check: Callable[[str], str | None] | None = None,
     ) -> tuple[str, dict[str, int]]:
-        """The answer's text and what it used (``claude_usage``)."""
+        """The answer's text and what it used (``claude_usage``). ``check``
+        goes with a grammar, which Claude does not take."""
         if grammar:
             raise ValueError("a grammar needs a llama.cpp runtime, not Claude")
         response = self.create(

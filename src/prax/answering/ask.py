@@ -31,6 +31,7 @@ from __future__ import annotations
 import re
 import sqlite3
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
@@ -438,7 +439,12 @@ class Answerer(Protocol):
     def answer(self, bundle: Bundle) -> tuple[str, dict[str, int]]: ...
 
     def step(
-        self, system: str, user: str, *, grammar: str | None = None
+        self,
+        system: str,
+        user: str,
+        *,
+        grammar: str | None = None,
+        check: Callable[[str], str | None] | None = None,
     ) -> tuple[str, dict[str, int]]: ...
 
 
@@ -508,12 +514,18 @@ class LocalAnswerer:
         )
 
     def step(
-        self, system: str, user: str, *, grammar: str | None = None
+        self,
+        system: str,
+        user: str,
+        *,
+        grammar: str | None = None,
+        check: Callable[[str], str | None] | None = None,
     ) -> tuple[str, dict[str, int]]:
         return self._stepper.chat(
             system,
             user,
             grammar=grammar,
+            check=check,
             max_tokens=STEP_TOKENS,
             temperature=self.temperature,
             repeat_penalty=self.repeat_penalty,
@@ -572,7 +584,12 @@ class ClaudeAnswerer:
         )
 
     def step(
-        self, system: str, user: str, *, grammar: str | None = None
+        self,
+        system: str,
+        user: str,
+        *,
+        grammar: str | None = None,
+        check: Callable[[str], str | None] | None = None,
     ) -> tuple[str, dict[str, int]]:
         # Claude keeps to the two lines without a grammar; the reply is
         # parsed leniently and free text counts as being done
@@ -633,7 +650,12 @@ class StubAnswerer:
         )
 
     def step(
-        self, system: str, user: str, *, grammar: str | None = None
+        self,
+        system: str,
+        user: str,
+        *,
+        grammar: str | None = None,
+        check: Callable[[str], str | None] | None = None,
     ) -> tuple[str, dict[str, int]]:
         self.steps.append({"system": system, "user": user, "grammar": grammar})
         reply = self.script.pop(0) if self.script else "note: enough\nanswer"

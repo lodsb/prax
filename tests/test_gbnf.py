@@ -184,3 +184,21 @@ def test_which_servers_take_a_grammar() -> None:
     assert spec(serve={"command": ["strata"]}, grammar=True).takes_grammar
     assert not spec(grammar=False).takes_grammar
     assert models.runtime(spec(serve={"command": ["s"]})).grammar_honoured is False
+
+
+def test_a_caller_s_own_check_takes_the_grammar_s_place() -> None:
+    """The surf's parser reads a step without its note: only a reply it
+    cannot read (no action line) goes back, not every miss of the grammar."""
+    from prax import models
+    from prax.answering import surf
+
+    before = dict(models.FORMAT)
+    rt, sent = _runtime(["read: [2]\nand then some"], honoured=False)
+    assert rt.chat("s", "u", grammar=GRAMMAR, check=surf.unread)[0].startswith("read")
+    assert len(sent) == 1
+    rt, sent = _runtime(["note: thinking it over", "note: ok\nsearch: x"], False)
+    assert rt.chat("s", "u", grammar=GRAMMAR, check=surf.unread)[0].endswith("x")
+    back = sent[1]["messages"][-1]["content"]
+    assert "no action line" in back and "search: …" in back
+    got = {k: models.FORMAT[k] - before[k] for k in before}
+    assert got == {"checked": 2, "missed": 1, "mended": 1}

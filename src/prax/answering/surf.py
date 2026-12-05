@@ -731,6 +731,20 @@ def parse(text: str) -> tuple[str, str, str]:
     return note, action, arg
 
 
+def unread(text: str) -> str | None:
+    """What ``parse`` cannot take from a step's reply, for a server that
+    holds no grammar (``models.chat``'s ``check``): a reply with no action
+    line, which ``parse`` reads as "answer", so the surf ended early with
+    no error (6 of 100 steps of Strata thinking at medium, 2026-11-29). A
+    missing note, a long one or words after the action it reads, and
+    sending those back doubled Strata's steps (16 of 20 replies, all read
+    as meant, 2026-12-05)."""
+    if any(_ACTION.match(line.strip()) for line in text.splitlines()):
+        return None
+    actions = ", ".join(f"{a}: …" for a in DO)
+    return f"it has no action line; end it with one line, one of {actions} or answer"
+
+
 # ------------------------------------------------------------------- loop
 
 
@@ -860,7 +874,7 @@ def _lines(
         t = time.monotonic()
         try:
             text, usage = answerer.step(
-                system(s.tools), s.message(), grammar=grammar(s)
+                system(s.tools), s.message(), grammar=grammar(s), check=unread
             )
         except Exception as exc:  # noqa: BLE001 - answer from what was read
             record(Step(len(s.steps), "error"), f"the model failed: {exc}", [], t)

@@ -3205,6 +3205,12 @@ and column where it stopped following the format and what was expected
 there. The second reply is used as it comes; the step's own parser and
 the review queue deal with what is still wrong.
 
+The ask's steps are checked more loosely. Their parser reads a step
+without its note line, with a note longer than the grammar allows, or
+with words after the action. Only a reply with no action line goes back,
+because the parser would read it as "answer" and end the surf early
+(`surf.unread`, passed to `chat` as `check`).
+
 Which servers honour a grammar follows from the model's entry. A
 llama-server does. A server that `prax up` starts with a `command:` of
 its own does not, and neither does a model behind `api_key_env`.
