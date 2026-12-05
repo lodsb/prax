@@ -87,9 +87,7 @@ def test_each_step_waits_for_the_server_of_its_model(split_host: Path) -> None:
 def test_an_ask_that_found_no_server_holds_nothing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(
-        work, "_asks", {"running": 0, "ended": float("-inf"), "role": None}
-    )
+    monkeypatch.setattr(work, "_asks", {})
     with pytest.raises(models.ServerNotReady), work.asking():
         raise models.ServerNotReady("loading")
     assert not work.ask_holds()  # its role must be free to take the card
@@ -165,7 +163,7 @@ def test_prax_up_gives_the_card_to_the_ask_and_keeps_it_there(
     def ask_demand(self: up.Supervisor) -> None:
         self.demand, self.now = door["roles"], door["now"]
         self.ask_holds, self.plan = door["ask_holds"], door["plan"]
-        self.ask_role = "llama-server-ask"
+        self.ask_roles = {"llama-server-ask"}
 
     monkeypatch.setattr(up.Supervisor, "_ask_demand", ask_demand)
     monkeypatch.setattr(up, "GROUP_QUIET", 0.0)

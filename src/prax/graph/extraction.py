@@ -1233,33 +1233,33 @@ def _write(
         if why is not None:
             report.drop(why, f"{t.src} {t.rel} {t.dst}")
             continue
+        # a quote that cannot carry the fact: the model's own note (a quote
+        # its text holds is not one), a contents line or a negation behind a
+        # relation that asserts something (AV, measured 2026-11-17); a part's
+        # triple its model was unsure of (44% of them wrong in the pilot,
+        # `_PART_CONFIDENCE`), but for a citation its quote names. Asked
+        # before the types: a type refusal goes to the typing rules and the
+        # replay, which link it without reading the quote (review of
+        # 2026-12-05, G1), so a doubted quote's reason opens with REASON
+        # and names the type refusal after it
+        place = _place_of(text, text_hash, t.evidence)
+        doubts = evidence.doubts(
+            t.evidence,
+            t.src,
+            t.rel,
+            t.dst,
+            cues,
+            in_text=place is not None,
+            unsure=settled and t.confidence == "AMBIGUOUS",
+        )
+        refused = None
         try:
             onto.check_edge(t.src_type, t.rel, t.dst_type)
             onto.check_names(t.src, t.src_type, t.rel, t.dst, t.dst_type)
-            # a quote that cannot carry the fact: the model's own note (a
-            # quote its text holds is not one), a contents line or a
-            # negation behind a relation that asserts something (AV,
-            # measured 2026-11-17); a person decides
-            place = _place_of(text, text_hash, t.evidence)
-            doubts = [
-                f
-                for f in evidence.flags(
-                    t.evidence, t.src, t.rel, t.dst, cues, in_text=place is not None
-                )
-                if f in evidence.REFUSED
-            ]
-            # a part's triple its model was unsure of: a person decides
-            # (44% of them wrong in the pilot, `_PART_CONFIDENCE`), but for a
-            # citation its quote names (`evidence.stands_unsure`)
-            if (
-                settled
-                and t.confidence == "AMBIGUOUS"
-                and not evidence.stands_unsure(t.evidence, t.rel, t.dst, cues)
-            ):
-                doubts.append("unsure")
-            if doubts:
-                raise ValueError(f"{evidence.REASON}: {', '.join(doubts)}")
         except ValueError as exc:
+            refused = str(exc)
+        if doubts or refused:
+            reason = f"{evidence.REASON}: {', '.join(doubts)}" if doubts else ""
             store.queue_review(
                 con,
                 src=t.src,
@@ -1267,7 +1267,7 @@ def _write(
                 rel=t.rel,
                 dst=t.dst,
                 dst_type=t.dst_type,
-                reason=str(exc),
+                reason="; ".join(r for r in (reason, refused) if r),
                 source_doc=doc_id,
                 evidence=t.evidence,
             )

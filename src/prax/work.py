@@ -224,7 +224,11 @@ def wanted_roles() -> dict[str, int]:
 # keeps the card where it is: a swap never interrupts a streaming answer,
 # nor the next question of the same person (stage AI)
 ASK_HOLD_SECONDS = 300.0
-_asks: dict[str, Any] = {"running": 0, "ended": float("-inf"), "role": None}
+# role -> [asks running, when the last answered one ended]: per role, so
+# two asks of two models each hold the card for their own server (review
+# of 2026-12-05, H3: one record kept the last ask's role, and prax up could
+# give the card away under the first)
+_asks: dict[str | None, list[float]] = {}
 _asks_lock = threading.Lock()
 
 
@@ -234,11 +238,11 @@ def asking(model: str | None = None) -> Iterator[None]:
     server not there answered nothing, so it holds nothing afterwards:
     its role must be free to take the card (stage AK's split). ``model``
     is the one a person chose, when not the ask step's: the card is held
-    for its role (``ask_role``)."""
-    role = role_of_step(f"ask@{model}") if model else None
+    for its role (``ask_roles``)."""
+    role = role_of_step(f"ask@{model}") if model else role_of_step("ask")
     with _asks_lock:
-        _asks["running"] += 1
-        _asks["role"] = role
+        held = _asks.setdefault(role, [0, float("-inf")])
+        held[0] += 1
     answered = True
     try:
         yield
@@ -247,26 +251,39 @@ def asking(model: str | None = None) -> Iterator[None]:
         raise
     finally:
         with _asks_lock:
-            _asks["running"] -= 1
+            held[0] -= 1
             if answered:
-                _asks["ended"] = time.monotonic()
+                held[1] = time.monotonic()
+
+
+def _holding() -> list[str | None]:
+    """The roles an ask holds the card for now, the latest first."""
+    now = time.monotonic()
+    with _asks_lock:
+        held = [
+            (max(ended, now if running else ended), role)
+            for role, (running, ended) in _asks.items()
+            if running or now - ended < ASK_HOLD_SECONDS
+        ]
+    return [role for _, role in sorted(held, key=lambda h: -h[0])]
+
+
+def ask_roles() -> list[str]:
+    """The roles an ask holds the card for now: each one a swap may still
+    go to while an ask holds, and none that ``prax up`` gives away."""
+    return sorted(r for r in _holding() if r)
 
 
 def ask_role() -> str | None:
-    """The role that serves the model of the last ask while it holds the
-    card (the ``ask`` step's, or the one a person chose): the one an ask
-    holds the card for, and the one a swap may still go to while it holds."""
-    with _asks_lock:
-        chosen = _asks["role"]
-    return (chosen if ask_holds() else None) or role_of_step("ask")
+    """The role of the latest ask that holds the card (the ``ask`` step's,
+    or the one a person chose), else the ``ask`` step's."""
+    held = [r for r in _holding() if r]
+    return held[0] if held else role_of_step("ask")
 
 
 def ask_holds() -> bool:
     """Whether an ask holds the card now."""
-    with _asks_lock:
-        return bool(_asks["running"]) or (
-            time.monotonic() - _asks["ended"] < ASK_HOLD_SECONDS
-        )
+    return bool(_holding())
 
 
 def asking_roles() -> list[str]:
@@ -275,11 +292,7 @@ def asking_roles() -> list[str]:
     ``interactive`` (``prax.host.lease``), so a batch job elsewhere on the
     host does not have a server stopped under a person's question."""
     out = {role for (role, step) in wanted_steps() if step == "ask"}
-    if ask_holds():
-        role = ask_role()
-        if role:
-            out.add(role)
-    return sorted(out)
+    return sorted(out | set(ask_roles()))
 
 
 # a person's "do it now" (``POST /work/now``): role -> (action, until).
@@ -416,6 +429,7 @@ def demand(con: Any) -> dict[str, Any]:
         "now": _settle_now(groups),
         "ask_holds": ask_holds(),
         "ask_role": ask_role(),
+        "ask_roles": ask_roles(),
         "asking": asking_roles(),
     }
 

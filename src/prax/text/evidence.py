@@ -266,3 +266,26 @@ def flags(
     if noise(quote):
         out.append("noise")
     return out
+
+
+def doubts(
+    quote: str | None,
+    src: str,
+    rel: str,
+    dst: str,
+    cues: Cues,
+    *,
+    in_text: bool = False,
+    unsure: bool = False,
+) -> list[str]:
+    """Why ``src rel dst`` goes to a person rather than the graph for its
+    quote: the ``flags`` of ``REFUSED``, and ``unsure`` when its model
+    called it AMBIGUOUS (``unsure``) and it does not stand all the same
+    (``stands_unsure``). Empty when the quote carries the fact. The one
+    gate an extraction, the typing rules and the replay ask."""
+    out = [
+        f for f in flags(quote, src, rel, dst, cues, in_text=in_text) if f in REFUSED
+    ]
+    if unsure and not stands_unsure(quote, rel, dst, cues):
+        out.append("unsure")
+    return out

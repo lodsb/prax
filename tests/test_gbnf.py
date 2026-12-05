@@ -203,6 +203,17 @@ def test_which_servers_take_a_grammar() -> None:
     assert spec(serve={"command": ["strata"]}, grammar=True).takes_grammar
     assert not spec(grammar=False).takes_grammar
     assert models.runtime(spec(serve={"command": ["s"]})).grammar_honoured is False
+    # the one answer the grammar, thinking and prax up's roles all read
+    assert [
+        spec(**raw).server
+        for raw in (
+            {"serve": {"path": "x.gguf"}, "api_key_env": "KEY"},
+            {"serve": {"command": ["strata"]}},
+            {"api_key_env": "KEY"},
+            {},
+        )
+    ] == ["llama", "own", "hosted", "external"]
+    assert models._spec_from("c", {"kind": "claude", "model": "x"}).server is None
 
 
 def test_a_caller_s_own_check_takes_the_grammar_s_place() -> None:

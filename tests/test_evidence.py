@@ -290,3 +290,45 @@ def test_every_writer_of_notes_is_on_the_list() -> None:
         assert edges.noted(producer), producer
     for producer in ("test", "human", "qwen3.6-35b/prompt1", "typing-rules", "heal"):
         assert not edges.noted(producer), producer
+
+
+def test_what_a_rule_writes_of_a_type_refusal_is_gated_by_its_quote(
+    con: sqlite3.Connection,
+) -> None:
+    """Review of 2026-12-05, G1: the quote was asked only of a triple whose
+    types fit, as the model wrote it. One refused for its types went to the
+    typing rules, which flipped "saxophone plays Anna Lind" into "Anna Lind
+    plays saxophone" and linked it, though the quote names no instrument.
+    The rules now ask the quote of the edge they would write; one that
+    names the instrument is still theirs to flip. And a triple refused for
+    its types and its quote says both, the quote first, so no rule takes
+    it."""
+    from prax.graph import review
+
+    doc_id = _doc(con, "Anna Lind recorded the session in one take. " * 3)
+    store.set_domains(con, doc_id, ["music"])
+
+    def read(quote: str, rel: str = "plays") -> extraction.ApplyReport:
+        backwards = extraction.Triple(
+            "saxophone", "musical_instrument", rel, "Anna Lind", "person",
+            "EXTRACTED", quote,
+        )  # fmt: skip
+        return extraction.apply(
+            con, doc_id, extraction.Extraction(triples=[backwards]), extractor="t"
+        )
+
+    report = read("Anna Lind recorded the session in one take.")
+    assert (report.linked, report.queued) == (0, 1)
+    (item,) = store.list_review(con)
+    assert not item["reason"].startswith(evidence.REASON)
+    assert review.apply_typing_rules(con).linked == 0
+    assert review.replay(con).linked == 0
+    assert [r["id"] for r in store.list_review(con)] == [item["id"]]
+    # a quote that names the instrument: flipped and linked by the rules
+    store.resolve_review(con, item["id"], "dropped")
+    report = read("Anna Lind played the saxophone on it.")
+    assert (report.linked, report.queued) == (1, 0)
+    # a type refusal whose quote is no evidence as it stands either
+    report = read("Anna Lind never played the saxophone.", rel="plays")
+    (item,) = store.list_review(con)
+    assert item["reason"].startswith(f"{evidence.REASON}: negated; ")

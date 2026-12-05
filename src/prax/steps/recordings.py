@@ -76,6 +76,13 @@ class Transcribe(BatchStep):
         )
         if where is None:
             return None  # the card is full: the next pass looks again
+        from prax.host import lease
+
+        if where == "cuda" and lease.wanted() and lease.queued():
+            # a lease waits for the card and would be granted before this
+            # one: the pass would wait behind it up to LEASE_WAIT_S, and
+            # every other step of the worker with it (review of 2026-12-05)
+            return None
         self.where = where
         return self.batches(p)
 

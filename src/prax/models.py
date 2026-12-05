@@ -113,21 +113,31 @@ class ModelSpec:
     grammar_: bool | None = None
 
     @property
+    def server(self) -> str | None:
+        """What answers an ``openai`` model, said once (review of
+        2026-12-05, A5; A1 was five rules disagreeing): ``llama``, the
+        llama-server ``prax up`` starts from ``serve:``; ``own``, a server
+        of another command it starts (``serve.command``: Strata); ``hosted``,
+        somebody's API (no ``serve:``, a key); ``external``, a server prax
+        does not start and sends no key, taken as llama-server. A key on a
+        server prax starts is llama-server's ``--api-key`` on a LAN address
+        (``host.roles``), not a hosted API. None for any other kind."""
+        if self.kind != "openai":
+            return None
+        if self.serve:
+            return "own" if dict(self.serve).get("command") else "llama"
+        return "hosted" if self.api_key_env else "external"
+
+    @property
     def takes_grammar(self) -> bool:
         """Whether a grammar sent with a request holds the reply to it.
-        llama-server does; a server of another command (Strata) and a keyed
-        API ignore it, and their replies are checked against it afterwards
-        and sent back once (``OpenAIRuntime.chat``, plan item AW 2). A key
-        on a server prax starts is llama-server's ``--api-key`` on a LAN
-        address (``host.roles``), not a hosted API.
+        llama-server does; a server of another command and a hosted API
+        ignore it, and their replies are checked against it afterwards and
+        sent back once (``OpenAIRuntime.chat``, plan item AW 2).
         ``grammar: true`` or ``false`` in the model's entry says otherwise."""
         if self.grammar_ is not None:
             return self.grammar_
-        if self.kind != "openai":
-            return False
-        if self.serve:
-            return "command" not in dict(self.serve)
-        return not self.api_key_env
+        return self.server in ("llama", "external")
 
     @property
     def paid(self) -> bool:
@@ -144,12 +154,11 @@ class ModelSpec:
         so (``--reasoning off`` otherwise, and no request turns it back on);
         a server of another command (Strata) takes the level per request;
         a server prax does not start thinks when its spec says it does."""
-        if self.kind != "openai":
-            return False
-        serve = dict(self.serve)
-        if not serve:
-            return self.thinking not in (None, "none")
-        return "command" in serve or bool(serve.get("thinking"))
+        if self.server == "llama":
+            return bool(dict(self.serve).get("thinking"))
+        if self.server == "own":
+            return True
+        return self.server is not None and self.thinking not in (None, "none")
 
     @property
     def runtime_name(self) -> str:

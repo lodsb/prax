@@ -164,6 +164,31 @@ def test_the_step_reads_a_recording_and_a_search_finds_its_words(
     }
 
 
+def test_the_step_leaves_the_card_to_a_lease_that_waits_for_it(
+    con: sqlite3.Connection,
+    client: TestClient,
+    stand: Stand,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review of 2026-12-05, H1: gpulease grants in order, so a reading
+    asked for on the card while another lease waits went behind it and
+    held the worker's pass up to LEASE_WAIT_S. The step now looks first
+    and fetches nothing; the next pass looks again."""
+    from prax.host import lease
+
+    doc_id = store.register(con, b"ID3 an idea", mime="audio/mpeg", title="i.mp3")[
+        "doc_id"
+    ]
+    monkeypatch.setattr(speech, "device", lambda setting: "cuda")
+    monkeypatch.setattr(lease, "wanted", lambda: True)
+    monkeypatch.setattr(lease, "queued", lambda: True)
+    assert recordings.Transcribe().run(_pass(client)) is None
+    assert store.transcripts_due(con, speech.VERSION, limit=5) == [doc_id]
+    monkeypatch.setattr(lease, "queued", lambda: False)
+    line = recordings.Transcribe().run(_pass(client))
+    assert line is not None and "1 read" in line
+
+
 def test_what_the_step_does_not_read_and_what_it_marks(
     con: sqlite3.Connection, client: TestClient
 ) -> None:

@@ -1056,7 +1056,13 @@ def test_a_role_starts_with_its_command_as_prax_yaml_says_now(
     assert any("as prax.yaml says now" in line for line in said)
     fresh[0] = up.UpError("run.llama-server: no model")
     assert sup._current(new) is new
-    assert any("does not build" in line for line in said)
+    assert sup._current(new) is new  # said once, not at every start
+    assert sum("does not build" in line for line in said) == 1
+    fresh[0] = [new]
+    sup._current(new)
+    fresh[0] = up.UpError("run.llama-server: no model")
+    sup._current(new)  # broken again after it built: said again
+    assert sum("does not build" in line for line in said) == 2
     fresh[0] = []  # no longer named: it keeps its command
     assert sup._current(new) is new
     assert up.Supervisor([old], data_dir=data_dir)._current(old) is old

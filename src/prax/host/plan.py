@@ -34,10 +34,10 @@ serving keeps it: a swap would end marker in the middle of a book. Only
 a person's "do it now" takes the card from it. A role a person asked for
 goes before the others, so the card does not flip straight back to the
 one it came from. And an ask in flight holds the card for the role that
-answers it (``ask_role``): the plan then says "after the ask" for every
-swap to another role. An ask that waits for its server is a person's
-"do it now" for that role (stage AK's split: the 27B answers, the 35B
-does the bulk passes, one card between them).
+answers it (``ask_roles``, one for each model asked): the plan then says
+"after the ask" for every swap to another role. An ask that waits for
+its server is a person's "do it now" for that role (stage AK's split:
+the 27B answers, the 35B does the bulk passes, one card between them).
 """
 
 from __future__ import annotations
@@ -128,6 +128,7 @@ def plan(
     asked_now = dict(demand.get("now") or {})
     ask_holds = bool(demand.get("ask_holds"))
     ask_role = demand.get("ask_role")
+    ask_roles = set(demand.get("ask_roles") or ([ask_role] if ask_role else []))
     for g in demand.get("groups") or []:
         if g.get("action") == "ask":  # a person waits for the answer
             asked_now.setdefault(str(g["role"]), None)
@@ -180,7 +181,7 @@ def plan(
         first = sorted((busy | set(asked_now)) - {r["role"]})
         if first and r["role"] not in asked_now:
             r.update(decision="waits", why=f"after {', '.join(first)}")
-        elif ask_holds and r["role"] != ask_role:
+        elif ask_holds and r["role"] not in ask_roles:
             r["why"] += ", after the ask"
     rank = {"serving": 0, "next": 1, "waits": 2}
     out.sort(key=lambda r: (rank[r["decision"]], -(r["waited_s"] or 0)))
@@ -193,6 +194,7 @@ def plan(
         "order": order,
         "ask_holds": ask_holds,
         "ask_role": ask_role,
+        "ask_roles": sorted(ask_roles),
     }
 
 

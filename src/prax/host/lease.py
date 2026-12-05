@@ -31,6 +31,7 @@ import shlex
 import shutil
 import subprocess
 from pathlib import Path
+from typing import Any
 
 from prax import config
 from prax.host.roles import Role
@@ -146,10 +147,9 @@ def wrap(
 NO_LEASE = 75  # gpu run's exit when it ran nothing (EX_TEMPFAIL)
 
 
-def card_trouble() -> str | None:
-    """Why the card cannot be leased at all, from ``gpu status --json``
-    (its memory unknown: ``nvidia-smi`` does not answer), or None when it
-    answers or ``gpu`` is not there to ask."""
+def _status() -> dict[str, Any] | None:
+    """``gpu status --json``, or None when it does not answer (no ``gpu``
+    here, or it failed): the one place it is read."""
     gpu = command()
     if gpu is None:
         return None
@@ -163,10 +163,33 @@ def card_trouble() -> str | None:
         ).stdout
         got = json.loads(out)
     except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+    return got if isinstance(got, dict) else None
+
+
+def card_trouble() -> str | None:
+    """Why the card cannot be leased at all, from ``gpu status --json``
+    (its memory unknown: ``nvidia-smi`` does not answer), or None when it
+    answers or ``gpu`` is not there to ask."""
+    if command() is None:
+        return None
+    got = _status()
+    if got is None:
         return "gpu status does not answer"
     if got.get("total_mb") is None:
         return "nvidia-smi does not answer"
     return None
+
+
+def queued() -> bool:
+    """Whether a lease waits for the card now: gpulease grants in order, so
+    a job asking for one goes behind it (a reading of recordings would then
+    hold a worker's pass for its whole wait; the review of 2026-12-05, H1).
+    False when ``gpu status`` does not say."""
+    leases = (_status() or {}).get("leases")
+    return isinstance(leases, list) and any(
+        isinstance(held, dict) and not held.get("held") for held in leases
+    )
 
 
 def waiting(pid: int) -> tuple[bool | None, list[tuple[int, int]]]:
@@ -174,21 +197,13 @@ def waiting(pid: int) -> tuple[bool | None, list[tuple[int, int]]]:
     when it has no lease yet or ``gpu status`` does not answer), and the
     card's processes no lease covers, pid and MiB: what a lease that cannot
     fit beside them waits on for ever (gpulease 0.2 says them)."""
-    gpu = command()
-    if gpu is None:
+    got = _status()
+    if got is None:
         return None, []
     try:
-        out = subprocess.run(
-            [*gpu, "status", "--json"],
-            capture_output=True,
-            text=True,
-            timeout=STATUS_TIMEOUT_S,
-            check=True,
-        ).stdout
-        got = json.loads(out)
         leases = got["leases"]
         others = [(int(x["pid"]), int(x["used_mb"])) for x in got.get("unleased", [])]
-    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+    except (ValueError, KeyError, TypeError):
         return None, []
     for held in leases:
         if held.get("pid") == pid:

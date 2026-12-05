@@ -206,7 +206,7 @@ def llama_argv(spec: models.ModelSpec, *, binary: str | None = None) -> list[str
             f"model {spec.name!r}: unknown serve setting{_s(unknown)}"
             f" {', '.join(unknown)}; known: {', '.join(SERVE_KEYS)}"
         )
-    if serve.get("command"):
+    if spec.server == "own":
         return command_argv(spec)
     path = model_path(spec)
     if not path.is_file():
@@ -492,7 +492,7 @@ def _served_role(name: str, opts: dict[str, Any]) -> Role:
         health=_health_of(spec.base_url or ""),
         patience=SERVER_PATIENCE,
     )
-    if not dict(spec.serve).get("command"):  # else run: says (needs_vram_mb)
+    if spec.server == "llama":  # else run: says (needs_vram_mb)
         with contextlib.suppress(OSError):  # the model file is what it maps
             size = model_path(spec).stat().st_size
             served.needs_vram_mb = max(1, int(size / (1 << 20)))

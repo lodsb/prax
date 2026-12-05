@@ -204,7 +204,8 @@ class Supervisor:
         self.demand: dict[str, Any] = {}  # what the door says waits, per role
         self.now: dict[str, Any] = {}  # the roles a person said do it now for
         self.ask_holds = False  # an ask keeps the card where it is …
-        self.ask_role: str | None = None  # … with the role that answers it
+        self.ask_roles: set[str] = set()  # … with the roles that answer them
+        self._unbuilt: str | None = None  # why prax.yaml did not build, said
         self.asking: set[str] = set()  # roles an ask waits on or holds
         self.card_said = False  # "the card does not answer" said, until it does
         self.plan: list[dict[str, Any]] = []  # the door's plan: what goes next
@@ -404,8 +405,13 @@ class Supervisor:
         try:
             fresh = {r.name: r for r in self.rebuild()}
         except Exception as exc:  # noqa: BLE001 - the old command still runs
-            self._say(f"{role.name}: starts as before; prax.yaml does not build: {exc}")
+            # said once a fault, not at every start of every role (review
+            # of 2026-12-05, H6); said again once the file built
+            if str(exc) != self._unbuilt:
+                self._unbuilt = str(exc)
+                self._say(f"roles start as before; prax.yaml does not build: {exc}")
             return role
+        self._unbuilt = None
         self._say_problems()
         new = fresh.get(role.name)
         if new is None or new == role:
@@ -1152,7 +1158,7 @@ class Supervisor:
         self.demand = said.get("roles") or {}
         self.now = said.get("now") or {}
         self.ask_holds = bool(said.get("ask_holds"))
-        self.ask_role = said.get("ask_role")
+        self.ask_roles = set(said.get("ask_roles") or [])
         self.asking = set(said.get("asking") or [])
         self.plan = [
             row
@@ -1172,7 +1178,7 @@ class Supervisor:
             if loan["back_when"] != "idle":
                 continue
             waiting = int(self.demand.get(str(loan["holder"]), 0) or 0)
-            if waiting or (self.ask_holds and loan["holder"] == self.ask_role):
+            if waiting or (self.ask_holds and loan["holder"] in self.ask_roles):
                 loan["quiet_since"] = None
                 continue
             since = loan["quiet_since"]
@@ -1191,7 +1197,7 @@ class Supervisor:
         keeps a "do it now" standing, so the next look does the rest."""
         for row in self.plan:
             name = str(row.get("role") or "")
-            if self.ask_holds and name != self.ask_role:
+            if self.ask_holds and name not in self.ask_roles:
                 continue
             role = next((r for r in self.roles if r.name == name), None)
             if role is None or not role.group:

@@ -1870,9 +1870,7 @@ def test_do_it_now_stands_until_its_work_is_done(
     nothing of it waits, and says whether an ask holds the card (stage
     AI). Unknown roles and actions are refused."""
     monkeypatch.setattr(work, "_now", {})
-    monkeypatch.setattr(
-        work, "_asks", {"running": 0, "ended": float("-inf"), "role": None}
-    )
+    monkeypatch.setattr(work, "_asks", {})
     pdf = client.post(
         "/ingest/file",
         files={"file": ("scan.pdf", b"%PDF-1.4 fake", "application/pdf")},
@@ -2049,9 +2047,7 @@ def test_an_ask_of_a_chosen_model_is_demand_for_and_held_by_its_role(
         encoding="utf-8",
     )
     monkeypatch.setattr(work, "_wanted", {})
-    monkeypatch.setattr(
-        work, "_asks", {"running": 0, "ended": float("-inf"), "role": None}
-    )
+    monkeypatch.setattr(work, "_asks", {})
     assert work.role_of_step("ask@other") == "llama-server-b"
     work.want("ask@other")
     assert work.wanted_steps() == {("llama-server-b", "ask"): 1}
@@ -2059,3 +2055,42 @@ def test_an_ask_of_a_chosen_model_is_demand_for_and_held_by_its_role(
     with work.asking("other"):
         assert work.ask_holds() and work.ask_role() == "llama-server-b"
     assert work.ask_role() == "llama-server-b"  # held a while after
+
+
+def test_two_asks_of_two_models_each_hold_the_card_for_their_own_server(
+    con: Any, monkeypatch: pytest.MonkeyPatch, data_dir: Path
+) -> None:
+    """Review of 2026-12-05, H3: one record kept the role of the last ask,
+    so a second ask of another model took the first's claim, and prax up
+    could give its server's card away while it still answered. Each role
+    is held by its own asks now, and the plan and prax up read them all."""
+    (data_dir / "prax.yaml").write_text(
+        "models:\n"
+        "  big: {kind: openai, base_url: 'http://127.0.0.1:8085/v1', model: q}\n"
+        "  other: {kind: openai, base_url: 'http://127.0.0.1:8086/v1', model: r}\n"
+        "steps:\n  ask: {model: big}\n"
+        "run:\n  llama-server: {model: big}\n  llama-server-b: {model: other}\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(work, "_asks", {})
+    monkeypatch.setattr(work, "_wanted", {})
+    with work.asking():
+        with work.asking("other"):
+            assert work.ask_roles() == ["llama-server", "llama-server-b"]
+        assert work.ask_role() == "llama-server"  # the one still answering
+    assert work.ask_roles() == ["llama-server", "llama-server-b"]  # both held
+    assert work.asking_roles() == ["llama-server", "llama-server-b"]
+    monkeypatch.setattr(work, "ASK_HOLD_SECONDS", 0.0)
+    assert not work.ask_holds() and work.ask_roles() == []
+    from prax.host import plan
+
+    got = plan.plan(
+        {
+            "groups": [],
+            "ask_holds": True,
+            "ask_role": "llama-server-b",
+            "ask_roles": ["llama-server", "llama-server-b"],
+        },
+        {},
+    )
+    assert got["ask_roles"] == ["llama-server", "llama-server-b"]

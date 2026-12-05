@@ -10,6 +10,7 @@ import json
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -175,8 +176,7 @@ def test_the_door_names_the_roles_an_ask_waits_on_or_holds(
 
     monkeypatch.setattr(work, "role_of_step", lambda step: f"server-{step}")
     monkeypatch.setattr(work, "_wanted", {})
-    monkeypatch.setitem(work._asks, "running", 0)
-    monkeypatch.setitem(work._asks, "ended", float("-inf"))
+    monkeypatch.setattr(work, "_asks", {})
     assert work.asking_roles() == []
     work.want("ask@big", [1])
     work.want("titles", [2])  # a step's wait is not an ask's
@@ -255,6 +255,20 @@ def test_a_recording_read_on_the_card_runs_under_a_lease(
     assert cpu[0] != "gpu" and plain[0] != "gpu"
 
 
+def test_whether_a_lease_waits_is_read_from_gpu_status(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    said: dict[str, Any] = {}
+    monkeypatch.setattr(lease, "_status", lambda: said.get("status"))
+    assert not lease.queued()  # gpu status does not answer
+    said["status"] = {"leases": [{"pid": 1, "held": True}]}
+    assert not lease.queued()
+    said["status"] = {"leases": [{"pid": 1, "held": True}, {"pid": 2, "held": False}]}
+    assert lease.queued()
+    said["status"] = {"leases": "garbled"}
+    assert not lease.queued()
+
+
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="gpu run: Linux")
 @pytest.mark.skipif(not lease.available(), reason="no gpu command on this host")
 def test_a_card_that_does_not_answer_is_said_once_and_tried_slowly(
@@ -319,7 +333,10 @@ def test_a_role_that_answers_soon_after_its_grant_no_longer_waits(
             pass
 
     broker_host.write_text("24000, 22000")
-    monkeypatch.setattr(up, "LEASE_SECONDS", 30.0)  # no look after the grant
+    # looked at often until the wait is seen: gpu run may not have its
+    # lease yet at the first look (it passed by luck while the real card
+    # was full, 2026-12-05)
+    monkeypatch.setattr(up, "LEASE_SECONDS", 0.2)
     srv = HTTPServer(("127.0.0.1", 0), Health)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     mark, argv = child(tmp_path, "server", 60)
@@ -338,6 +355,9 @@ def test_a_role_that_answers_soon_after_its_grant_no_longer_waits(
     try:
         status = lambda: _read_status(data_dir)["roles"]["llama-server"]
         wait_for(lambda: status().get("waits"))
+        # no look after the grant: the next is 30 s off once this one is due
+        monkeypatch.setattr(up, "LEASE_SECONDS", 30.0)
+        time.sleep(0.5)
         broker_host.write_text("24000, 0")
         wait_for(lambda: status()["state"] == "up", seconds=40)
         assert status().get("waits") is None

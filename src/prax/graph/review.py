@@ -26,7 +26,7 @@ from typing import Any
 
 from prax import store
 from prax.graph import ontology
-from prax.text import evidence
+from prax.text import evidence, quotes
 
 
 @dataclass
@@ -59,6 +59,53 @@ class _Subsets:
         return self._by_doc[doc_id]
 
 
+class _Quotes:
+    """Whether an open item's quote carries what would be written of it
+    (``evidence.doubts``, the gate an extraction asks before it links):
+    the typing rules and the replay linked an item refused for its types
+    without it, and a flip's quote was never asked of the flipped edge
+    (review of 2026-12-05, G1). The texts the quotes are placed in are
+    read once a document, the last few kept."""
+
+    def __init__(self, con: sqlite3.Connection) -> None:
+        self.con = con
+        self.cues = ontology.evidence_cues()
+        self._text = functools.lru_cache(maxsize=16)(self._read)
+
+    def _read(self, doc_id: int) -> str:
+        doc = store.get_document(self.con, doc_id)
+        return str(doc["text"] or "") if doc else ""
+
+    def doubted(
+        self, it: dict[str, Any], edges: list[store.Edge] | None = None
+    ) -> bool:
+        """Whether the item was queued for its quote, or its quote cannot
+        carry the edges a rule would write of it (``edges``; the item as it
+        stands when None): a flip's target is not the item's, and a quote
+        that names the person and no instrument is no evidence that the
+        person plays it."""
+        if str(it.get("reason") or "").startswith(evidence.REASON):
+            return True
+        quote = it.get("evidence")
+        if not quote:
+            return False
+        doc = it.get("source_doc")
+        in_text = bool(doc) and quotes.place(self._text(doc), quote) is not None
+        said = edges or [
+            store.Edge(
+                str(it.get("src") or ""),
+                "",
+                str(it.get("rel") or ""),
+                str(it.get("dst") or ""),
+                "",
+            )
+        ]
+        return any(
+            evidence.doubts(quote, e.src, e.rel, e.dst, self.cues, in_text=in_text)
+            for e in said
+        )
+
+
 def replay(
     con: sqlite3.Connection, *, onto: ontology.Ontology | None = None
 ) -> ReplayReport:
@@ -69,6 +116,7 @@ def replay(
     nightly replay linked every one of them (415 of 434 since 11-17; heal's
     ``replayed-refusals``)."""
     subsets = _Subsets(con, onto)
+    gate = _Quotes(con)
     rep = ReplayReport(ontology_version=(onto or subsets.full).version)
     offset = 0
     while True:
@@ -79,7 +127,7 @@ def replay(
         for it in items:
             if not (it["src_type"] and it["dst_type"] and it["rel"]):
                 continue
-            if str(it.get("reason") or "").startswith(evidence.REASON):
+            if gate.doubted(it):
                 rep.checked += 1
                 rep.still_open += 1
                 continue
@@ -1041,6 +1089,7 @@ def apply_typing_rules(
     report says what would be. Each item is judged under its document's
     subset of the ontology (``onto`` for all of them when given)."""
     subsets = _Subsets(con, onto)
+    gate = _Quotes(con)
     rep = TypingReport(run=run or store.run_name("typing"))
     items: list[dict[str, Any]] = []
     offset = 0
@@ -1078,6 +1127,9 @@ def apply_typing_rules(
                 onto.check_names(e.src, e.src_type, e.rel, e.dst, e.dst_type)
         except ValueError:
             rep.still_open += 1
+            continue
+        if gate.doubted(it, edges):
+            rep.still_open += 1  # what it would write, its quote does not carry
             continue
         rep.hit(rule or "link")
         wrote = False
