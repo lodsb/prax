@@ -128,6 +128,10 @@ SWAPS_KEPT = 5000  # swap lines kept (a busy day makes a few dozen)
 IDLE_POLL = 30.0  # how often an idle-watched server's /metrics is read
 LEASE_SECONDS = 5.0  # how often a waiting lease is asked after (gpu status)
 BLOCKED_SECONDS = 300.0  # a wait this long beside unleased memory is said
+# a leased role whose gpu run found no card (nvidia-smi does not answer: a
+# driver upgraded under the loaded module, 2026-12-04, 182 restarts in 17 h)
+# tries again this often, not on the restart backoff
+CARD_SECONDS = 300.0
 TREE_SECONDS = 10.0  # how often a running role's process tree is taken
 STATUS_TRIES = 25  # replaces of the status file, 20 ms apart, while a reader holds it
 
@@ -202,6 +206,7 @@ class Supervisor:
         self.ask_holds = False  # an ask keeps the card where it is …
         self.ask_role: str | None = None  # … with the role that answers it
         self.asking: set[str] = set()  # roles an ask waits on or holds
+        self.card_said = False  # "the card does not answer" said, until it does
         self.plan: list[dict[str, Any]] = []  # the door's plan: what goes next
         self._demand_at = 0.0
         # servers stopped for being quiet (``idle_minutes``), and per
@@ -411,6 +416,45 @@ class Supervisor:
             self.roles = [new if r.name == role.name else r for r in self.roles]
         return new
 
+    def _backoff(
+        self,
+        name: str,
+        immediate: bool,
+        failures: int,
+        lived: float,
+        leased_exit: int | None,
+    ) -> tuple[int, int, str | None]:
+        """The failures counted, the seconds before the next start, and why
+        the card does not answer when that is what stopped the role.
+        ``leased_exit`` is the exit code of a role started under a lease."""
+        if immediate:
+            return 0, 0, None
+        failures = 1 if lived >= self.stable else failures + 1
+        delay = self.backoff[min(failures, len(self.backoff)) - 1]
+        card = None
+        if leased_exit == lease.NO_LEASE:
+            card = self._card_down(name)
+            if card is not None:
+                delay = max(delay, int(CARD_SECONDS))
+        return failures, delay, card
+
+    def _card_down(self, name: str) -> str | None:
+        """A leased role's ``gpu run`` gave up without a lease (exit 75):
+        why, when the card itself does not answer, said once until it does
+        (the role then tries again every ``CARD_SECONDS``); else None."""
+        why = lease.card_trouble()
+        if why is None:
+            self.card_said = False
+            return None
+        if not self.card_said:
+            self.card_said = True
+            self._say(
+                f"{name}: the card does not answer ({why}); every role on it"
+                f" tries again every {CARD_SECONDS:.0f} s. A driver upgraded under"
+                " the loaded module needs a reboot"
+            )
+        return why
+
     def _lease_priority(self, name: str, pid: int, now: str) -> str:
         """The priority of the role's lease, changed when an ask began or
         stopped waiting on its server or holding it: ``interactive`` while
@@ -440,9 +484,10 @@ class Supervisor:
             role = self._current(role)
             proc = self._start(role)
             began = time.monotonic()
+            under_lease = False
             if proc is not None:
                 ready = role.health is None
-                leased = self._leased_argv(role) is not None
+                leased = under_lease = self._leased_argv(role) is not None
                 tree_at = time.monotonic() + 2 * self.tick
                 lease_at = began_wait = prio_at = time.monotonic()
                 blocked_said = False
@@ -507,18 +552,16 @@ class Supervisor:
                 code, lived = None, 0.0
             immediate = role.name in self.restart_now
             self.restart_now.discard(role.name)
-            if immediate:
-                failures, delay = 0, 0
-            else:
-                failures = 1 if lived >= self.stable else failures + 1
-                delay = self.backoff[min(failures, len(self.backoff)) - 1]
+            failures, delay, card = self._backoff(
+                role.name, immediate, failures, lived, code if under_lease else None
+            )
             with self.lock:
                 self.state[role.name]["restarts"] += 1
             self._set(
                 role.name,
                 state="down",
                 pid=None,
-                waits=None,
+                waits=f"the card, which does not answer ({card})" if card else None,
                 exit=code,
                 next=_now() if not delay else None,
             )

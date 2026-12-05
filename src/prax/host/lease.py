@@ -143,6 +143,32 @@ def wrap(
     return [*out, "--", *command_]
 
 
+NO_LEASE = 75  # gpu run's exit when it ran nothing (EX_TEMPFAIL)
+
+
+def card_trouble() -> str | None:
+    """Why the card cannot be leased at all, from ``gpu status --json``
+    (its memory unknown: ``nvidia-smi`` does not answer), or None when it
+    answers or ``gpu`` is not there to ask."""
+    gpu = command()
+    if gpu is None:
+        return None
+    try:
+        out = subprocess.run(
+            [*gpu, "status", "--json"],
+            capture_output=True,
+            text=True,
+            timeout=STATUS_TIMEOUT_S,
+            check=True,
+        ).stdout
+        got = json.loads(out)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return "gpu status does not answer"
+    if got.get("total_mb") is None:
+        return "nvidia-smi does not answer"
+    return None
+
+
 def waiting(pid: int) -> tuple[bool | None, list[tuple[int, int]]]:
     """Whether the ``gpu run`` of this pid still waits for its lease (None
     when it has no lease yet or ``gpu status`` does not answer), and the

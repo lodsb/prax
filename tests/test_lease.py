@@ -253,3 +253,44 @@ def test_a_recording_read_on_the_card_runs_under_a_lease(
     assert "--preemptable" not in leased
     assert leased[leased.index("--") + 1 :] == plain
     assert cpu[0] != "gpu" and plain[0] != "gpu"
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="gpu run: Linux")
+@pytest.mark.skipif(not lease.available(), reason="no gpu command on this host")
+def test_a_card_that_does_not_answer_is_said_once_and_tried_slowly(
+    broker_host: Path,
+    data_dir: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """nvidia-smi failing (a driver upgraded under the loaded module,
+    2026-12-04): gpu run exits 75 at once, and the role said 182 restarts
+    in 17 hours and never why."""
+    smi = tmp_path / "broken.py"
+    smi.write_text("import sys; sys.exit(18)")
+    monkeypatch.setenv("GPULEASE_SMI", f"{sys.executable} {smi}")
+    monkeypatch.setattr(up, "CARD_SECONDS", 1.0)
+    mark, argv = child(tmp_path, "server", 60)
+    role = up.Role(
+        "llama-server",
+        argv,
+        health="http://127.0.0.1:9/health",
+        group="card",
+        needs_vram_mb=4000,
+    )
+    said: list[str] = []
+    sup = up.Supervisor(
+        [role], data_dir=data_dir, say=said.append, tick=0.05, backoff=(0,)
+    )
+    thread = threading.Thread(target=sup.run, daemon=True)
+    thread.start()
+    try:
+        wait_for(lambda: sum("exited with 75" in x for x in said) >= 3)
+        assert sum("the card does not answer" in x for x in said) == 1
+        assert all("restart in 1 s" in x for x in said if "exited with 75" in x)
+        waits = _read_status(data_dir)["roles"]["llama-server"].get("waits") or ""
+        assert "nvidia-smi does not answer" in waits
+        assert runs_of(mark) == 0
+    finally:
+        assert up.stop(data_dir, wait=20)
+        thread.join(timeout=10)
