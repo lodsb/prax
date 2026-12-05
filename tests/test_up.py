@@ -572,6 +572,25 @@ def test_a_borrower_that_fits_runs_beside_the_holder(
         thread.join(timeout=10)
 
 
+def test_a_holder_still_loading_counts_against_the_room(
+    data_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The card's free memory before a server has loaded is not room: a
+    borrower is let in beside it only when both fit (2026-12-05)."""
+    data_dir.mkdir(parents=True, exist_ok=True)
+    roles = [
+        up.Role("llama-server", ["x"], group="card", needs_vram_mb=14900),
+        up.Role("strata", ["y"], group="card", needs_vram_mb=23500, on_demand=True),
+    ]
+    sup = up.Supervisor(roles, data_dir=data_dir, say=lambda _line: None, tick=0.05)
+    monkeypatch.setattr(up.hostinfo, "vram_free_mb", lambda: 24000)
+    monkeypatch.setattr(up.hostinfo, "memory", lambda: {"ram_free_mb": 64000})
+    sup.state["llama-server"]["state"] = "starting"
+    assert not sup._fits(roles[1])
+    sup.state["llama-server"]["state"] = "up"  # loaded: the free memory says it
+    assert sup._fits(roles[1])
+
+
 def test_swap_says_when_a_role_has_no_group(data_dir: Path, tmp_path: Path) -> None:
     data_dir.mkdir(parents=True, exist_ok=True)
     _mark, argv = child(tmp_path, "lonely", 60)

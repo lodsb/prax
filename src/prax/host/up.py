@@ -953,6 +953,8 @@ class Supervisor:
             return False
         want = sum(r.needs_vram_mb or 0 for r in party)
         free = hostinfo.vram_free_mb()
+        if free is not None:
+            free -= self._loading_mb({r.name for r in party})
         if free is None or free < want:
             return False
         memory = hostinfo.memory()
@@ -974,6 +976,19 @@ class Supervisor:
             "host.commit_reserve_mb", "PRAX_COMMIT_RESERVE_MB", COMMIT_RESERVE_MB
         )
         return commit_free - need >= reserve
+
+    def _loading_mb(self, besides: set[str]) -> int:
+        """What the roles still starting will take of the card: a server
+        that has not loaded yet holds little of it, so the card's free
+        memory alone overstates the room (2026-12-05: after a boot Strata,
+        23.5 GB, was let in beside the 27B while it loaded, and its lease
+        then waited behind the 27B's 14.9 GB for ever). A role half loaded
+        is counted whole: a no costs a swap, a wrong yes a wedged card."""
+        with self.lock:
+            starting = {
+                n for n, s in self.state.items() if s["state"] == "starting"
+            } - besides
+        return sum(r.needs_vram_mb or 0 for r in self.roles if r.name in starting)
 
     def _swap(
         self, to: str, back_when: str = "idle", why: str = "", *, person: bool = False
