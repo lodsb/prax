@@ -48,7 +48,10 @@ from prax.answering import ask
 STEPS = 8  # the default number of steps; 0 is the one-shot ask
 MAX_STEPS = 20
 HIT_CHARS = 500  # a search hit's passage in the loop: enough to judge it
-READ_CHARS = 1500  # what one "read" step returns
+READ_CHARS = 1500  # what one "read" step returns at LOCAL_TOKENS of reading
+# the most one read returns, however large the budget: some four thousand
+# tokens, a section of a paper rather than a paragraph (read_chars)
+READ_MAX = 16_000
 FACTS = 20  # graph facts per "facts" step
 HIT_FACTS = 4  # graph facts shown with a search hit
 WALK_EDGES = 25
@@ -62,9 +65,12 @@ TOOL_CHARS = 400  # a pack tool's argument: a derivation runs longer than a quer
 LOOK_CHARS = 60  # the words a read looks for inside a document
 OVERHEAD_TOKENS = 2200  # the system prompt, the question, the step lines, the answer
 MIN_TOKENS = 1000
-# the default reading budget of a local model, within its ceiling: on the
-# 27B with tool calls (2026-11-29) 4,000 tokens ended most surfs before the
-# model was done; 10,000 left the steps to end them
+# the reading budget READ_CHARS is measured at, and a local model's when it
+# says nothing of its context: on the 27B with tool calls (2026-11-29) 4,000
+# tokens ended most surfs before the model was done; 10,000 left the steps
+# to end them. A local model's default is what its context holds
+# (reading_bounds): held to 10,000, Qwen4 at 128K read what it did at 16K
+# (2026-12-07)
 LOCAL_TOKENS = 10_000
 # the reading is counted at four characters a token (``Surf.spend``); dense
 # text is nearer three, so a local model's ceiling keeps a quarter spare
@@ -108,13 +114,22 @@ Write nothing but the two lines."""
 
 def reading_bounds(kind: str | None, n_ctx: int) -> tuple[int, int]:
     """A model's default and largest reading budget in tokens: for a local
-    model, what its context holds beside the prompt's overhead and the
-    answer, less ``TOKEN_MARGIN`` for the count; a cost ceiling for Claude."""
+    model both are what its context holds beside the prompt's overhead and
+    the answer, less ``TOKEN_MARGIN`` for the count (``steps.ask.tokens``
+    asks for less); a cost ceiling for Claude."""
     if kind == "claude":
         return CLAUDE_TOKENS
     room = n_ctx - OVERHEAD_TOKENS - ask.ANSWER_TOKENS
     top = max(MIN_TOKENS, int(room * TOKEN_MARGIN))
-    return min(LOCAL_TOKENS, top), top
+    return top, top
+
+
+def read_chars(tokens: int) -> int:
+    """What one read returns under a reading budget of ``tokens``:
+    ``READ_CHARS`` at ``LOCAL_TOKENS``, in proportion above it, at most
+    ``READ_MAX``. A budget is spent in steps, so a larger one reads more at a
+    time rather than only allowing more of the same small reads."""
+    return max(READ_CHARS, min(READ_MAX, READ_CHARS * tokens // LOCAL_TOKENS))
 
 
 def clamp(answerer: Any, steps: int | None, tokens: int | None) -> tuple[int, int]:
@@ -175,6 +190,7 @@ class Surf:
     domain: str | None = None  # every search keeps to it, as doctype
     tools: bool = True  # the packs' tools this host runs (False: without them)
     mode: str = "grounded"  # or open: the model's own knowledge beside
+    read_chars: int = READ_CHARS  # what one read returns (read_chars())
     passages: list[ask.Passage] = field(default_factory=list)
     seq: dict[int, int] = field(default_factory=dict)  # passage n -> where to read on
     dropped: set[int] = field(default_factory=set)  # passage numbers
@@ -407,14 +423,14 @@ def do_read(con: sqlite3.Connection, s: Surf, arg: str) -> tuple[str, list[int]]
         after = found["seq"] if seen else found["seq"] - 1
         tag = f"{'after' if seen else 'on'} {words!r}"
     chunks = store.read_chunks(
-        con, doc_id, after_seq=after, max_chars=READ_CHARS, skip=s.chunks
+        con, doc_id, after_seq=after, max_chars=s.read_chars, skip=s.chunks
     )
     if not chunks and after > -1:
         # the end of the document, or a part read already: go back for
         # whatever of it is still unread, so a reading always moves on
         # (a small model asked the same spent read five times running)
         chunks = store.read_chunks(
-            con, doc_id, after_seq=-1, max_chars=READ_CHARS, skip=s.chunks
+            con, doc_id, after_seq=-1, max_chars=s.read_chars, skip=s.chunks
         )
         tag = "the next part unread"
     if not chunks:
@@ -517,7 +533,7 @@ def _read(
         first["published"] = store.published_dates(con, [doc_id]).get(doc_id)
     for c in chunks:
         s.chunks.add(c["chunk_id"])
-    p = s.add(doc_id, first, text[: READ_CHARS + 200], title)
+    p = s.add(doc_id, first, text[: s.read_chars + 200], title)
     return _block(p, tag), [p.n]
 
 
@@ -785,6 +801,7 @@ def run(
         limit=max(1, min(limit, 20)),
         steps_left=steps,
         tokens_left=tokens,
+        read_chars=read_chars(tokens),
     )
     emit = on_event or (lambda e: None)
     t0 = time.monotonic()

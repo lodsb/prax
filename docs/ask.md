@@ -80,7 +80,7 @@ cannot make calls, surf in lines. The default is `lines`.
 | Action | What it does | What comes back |
 |---|---|---|
 | `search: <words>` | the library's hybrid search again, in the model's own words | up to `passages` hits, one per document, 500 characters each, with what the graph records about each document. Documents already dropped and chunks already shown are skipped |
-| `read: [n]` | read on where passage n stopped | the next ~1,500 characters of that document |
+| `read: [n]` | read on where passage n stopped | the next part of that document: ~1,500 characters at 10,000 tokens of reading, in proportion to the budget above it, at most 16,000 (`surf.read_chars`) |
 | `read: [n] <words>` | the part of that passage's document that holds those words | the chunk holding most of the words (a longer word counts more), and what follows it |
 | `read: [n] (2)` | equation (2) of that passage's document, by the paper's own number | that formula chunk and what follows it. A number the paper does not have returns the numbers it does have |
 | `read: doc <id>` | a document a result named, from its start | the same, from the top |
@@ -138,7 +138,7 @@ link.
 | | Where it comes from | Default | Ceiling |
 |---|---|---|---|
 | `steps` | the composer's "steps", `prax ask --steps`, the request's `steps`, `steps.ask.steps` in `prax.yaml` | 8 | 20 (0 = one shot) |
-| `tokens` of reading | the composer's "reading", `--tokens`, `steps.ask.tokens` | 10,000 local (or the ceiling, when lower), 16,000 Claude | three quarters of the model's context less ~2,200 tokens of prompt and 700 of answer (`n_ctx` in `prax.yaml`, `surf.TOKEN_MARGIN`: the reading is counted at four characters a token, dense text is nearer three); 10,113 for a 16K slot, 22,401 for 32K; 60,000 for Claude, which is a cost ceiling, not a context one |
+| `tokens` of reading | the composer's "reading", `--tokens`, `steps.ask.tokens` | the ceiling for a local model, 16,000 Claude | three quarters of the model's context less ~2,200 tokens of prompt and 700 of answer (`n_ctx` in `prax.yaml`, `surf.TOKEN_MARGIN`: the reading is counted at four characters a token, dense text is nearer three); 10,113 for a 16K slot, 22,401 for 32K, 96,129 for 128K; 60,000 for Claude, which is a cost ceiling, not a context one |
 
 A result is charged against the reading budget when it is shown. A
 result that would overflow the budget is cut to what is left. A search

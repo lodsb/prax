@@ -1933,9 +1933,10 @@ under their loop numbers, with the ask prompt above.
 
 Two budgets bound the surf: the steps, and `tokens` of reading. The
 reading budget comes from the composer's "reading", `--tokens`, or
-`steps.ask.tokens`. The default is 4,000 for a local model. The ceiling
-is what the model's context holds beyond the prompt's overhead: 14,184
-tokens for a 16 K slot, 16,000 default and 60,000 ceiling for Claude.
+`steps.ask.tokens`. For a local model the default and the ceiling are
+both what its context holds beyond the prompt's overhead: 10,113 tokens
+for a 16 K slot, 96,129 for 128 K. Claude's are 16,000 and 60,000. A
+larger budget also makes each read longer (`surf.read_chars`).
 The ceiling comes from `n_ctx` under the model in `prax.yaml`, which is
 also the slot `prax up` gives the server, so the two cannot disagree. A
 server started by hand with a larger slot buys nothing until `n_ctx`

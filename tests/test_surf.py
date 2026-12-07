@@ -335,14 +335,39 @@ def test_parse_is_lenient() -> None:
 
 def test_reading_bounds_and_clamp(monkeypatch: pytest.MonkeyPatch) -> None:
     assert surf.reading_bounds("openai", 8192) == (3969, 3969)  # (8192-2900)*.75
-    assert surf.reading_bounds("openai", 16384) == (10_000, 10113)  # the 27B's slot
-    assert surf.reading_bounds("openai", 32768) == (10_000, 22401)  # Strata
+    assert surf.reading_bounds("openai", 16384) == (10113, 10113)  # the 27B's slot
+    assert surf.reading_bounds("openai", 32768) == (22401, 22401)  # Strata
+    # a long context is read by default, not held to the 16K slot's budget
+    assert surf.reading_bounds("openai", 131072) == (96129, 96129)
     assert surf.reading_bounds("openai", 2000) == (surf.MIN_TOKENS, surf.MIN_TOKENS)
     assert surf.reading_bounds("claude", 8192) == surf.CLAUDE_TOKENS
     a = ask.StubAnswerer()
     assert surf.clamp(a, 99, 999_999) == (surf.MAX_STEPS, a.reading[1])
     assert surf.clamp(a, -2, 10) == (0, surf.MIN_TOKENS)
     assert surf.clamp(a, None, None) == (surf.STEPS, a.reading[0])
+
+
+def test_a_larger_reading_budget_reads_more_at_a_time(con: sqlite3.Connection) -> None:
+    """One read grows with the budget (READ_CHARS at LOCAL_TOKENS, up to
+    READ_MAX): at 1,500 characters a read, eight steps of a 128K context
+    read what a 16K one did (2026-12-07)."""
+    assert surf.read_chars(surf.LOCAL_TOKENS) == surf.READ_CHARS
+    assert surf.read_chars(2000) == surf.READ_CHARS
+    assert surf.read_chars(6 * surf.LOCAL_TOKENS) == 6 * surf.READ_CHARS
+    assert surf.read_chars(10**6) == surf.READ_MAX
+    body = "".join(
+        f"## Part {i}\n\n" + f"Part {i} of the long account goes on. " * 40 + "\n\n"
+        for i in range(30)
+    )
+    doc = store.ingest_text(con, "# Long account\n\n" + body, title="Long account")
+    small = surf.Surf("q", "q", [], None, 6, 3, surf.LOCAL_TOKENS)
+    large = surf.Surf(
+        "q", "q", [], None, 6, 3, 60_000, read_chars=surf.read_chars(60_000)
+    )
+    surf.do_read(con, small, f"doc {doc['doc_id']}")
+    surf.do_read(con, large, f"doc {doc['doc_id']}")
+    assert len(small.passages[0].text) <= surf.READ_CHARS + 200
+    assert len(large.passages[0].text) > 3 * surf.READ_CHARS
 
 
 def test_tools_answer_bad_arguments(con: sqlite3.Connection) -> None:
