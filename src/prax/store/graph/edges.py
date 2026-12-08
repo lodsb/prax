@@ -34,8 +34,10 @@ from ..base import (
     domain_clause,
     domain_sets,
     hidden_documents,
+    live,
     media_node_name,
     node_name_of,
+    personal_sql,
     rows_in,
 )
 
@@ -715,6 +717,44 @@ def find_edges(
 
 
 @_reading
+@_reading
+def stated_by_document(
+    con: sqlite3.Connection, doc_id: int, *, producer: str = ""
+) -> set[tuple[str, str]]:
+    """What the document's live edges state, as (relation, the target's
+    name in lower case), its citations aside; with ``producer``, only the
+    edges of the producers whose name begins with it. The reference an
+    extraction of the document is compared with (``prax bench``, the
+    extract suite): one reader's, so a model is not measured against what
+    it wrote itself."""
+    return {
+        (r[0], str(r[1]).lower())
+        for r in con.execute(
+            "SELECT x.rel, t.name FROM edges x JOIN entities t ON t.id = x.dst"
+            " WHERE x.source_doc = ? AND x.valid_to IS NULL AND x.rel != 'cites'"
+            " AND substr(x.producer, 1, length(?)) = ?",
+            (doc_id, producer, producer),
+        )
+    }
+
+
+@_reading
+def documents_read_by(con: sqlite3.Connection, producer: str) -> list[int]:
+    """The open, live documents with live edges of a producer whose name
+    begins with ``producer``: where an extraction can be compared with that
+    reader's (``prax bench``). Personal documents are never in it."""
+    return [
+        int(r[0])
+        for r in con.execute(
+            "SELECT DISTINCT x.source_doc FROM edges x"
+            " JOIN documents d ON d.id = x.source_doc"
+            " WHERE x.valid_to IS NULL AND substr(x.producer, 1, length(?)) = ?"
+            f" AND {live('d')} AND NOT {personal_sql('d')} ORDER BY x.source_doc",
+            (producer, producer),
+        )
+    ]
+
+
 def document_edges_of(
     con: sqlite3.Connection, edge: Edge, doc_id: int
 ) -> list[dict[str, Any]]:

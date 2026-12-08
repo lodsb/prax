@@ -20,6 +20,7 @@ import httpx
 from prax.client import Door, DoorError
 from prax.steps import STEPS, WATCHED_STEPS
 
+from . import bench as bench_cmd
 from . import importing, library, out, running, tokens
 from . import up as up_cmd
 
@@ -465,6 +466,54 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--ssl-certfile", help="serve HTTPS with this certificate (PEM) …")
     s.add_argument("--ssl-keyfile", help="… and this private key (PEM)")
     s.set_defaults(func=running.serve, needs_door=False)
+
+    s = sub.add_parser(
+        "bench",
+        help="measure models on the steps they could serve, on a store copy",
+        description=(
+            "Each suite asks the models what a step asks — dates, titles,"
+            " extract, ask, vision — and scores the answers against a reference"
+            " no model under test wrote, beside the model the step uses now."
+            " The card is held for each model in turn through prax up. Run it"
+            " on a copy of the store: PRAX_DATA_DIR=<copy>."
+        ),
+        epilog=(
+            "examples:\n"
+            "  PRAX_DATA_DIR=~/prax-copy prax bench server-q4\n"
+            "  PRAX_DATA_DIR=~/prax-copy prax bench server-q4 --suite dates titles\n"
+            "  PRAX_DATA_DIR=~/prax-copy prax bench strata-flash --suite vision"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    s.add_argument("models", nargs="+", help="models: entries of prax.yaml")
+    s.add_argument(
+        "--suite", nargs="+", help="dates, titles, extract, ask, vision (default: all)"
+    )
+    s.add_argument(
+        "--against",
+        default="current",
+        help="current (each step's model, default), none, or a model",
+    )
+    s.add_argument("--sample", type=int, help="documents for dates and titles (120)")
+    s.add_argument("--figures", type=int, help="figures for vision (15)")
+    s.add_argument("--seed", type=int, default=3)
+    s.add_argument(
+        "--sets",
+        default="tests/eval",
+        help="where extract.yaml and the question sets are",
+    )
+    s.add_argument(
+        "--ask-set",
+        nargs="+",
+        help="question files in --sets (questions-relations.yaml)",
+    )
+    s.add_argument("--out", help="where the report goes (bench/ beside prax.yaml)")
+    s.add_argument(
+        "--allow-paid",
+        action="store_true",
+        help="let a paid model be asked: the bench sends it the library's text",
+    )
+    s.set_defaults(func=bench_cmd.bench, needs_door=False)
 
     s = sub.add_parser(
         "up",

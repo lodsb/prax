@@ -31,6 +31,7 @@ from ..base import (
     hidden_documents,
     live,
     meta_of,
+    personal_sql,
     rows_in,
 )
 from .meta import _due
@@ -1423,3 +1424,19 @@ def quality_page(
         ],
     )
     return out
+
+
+@_reading
+def recorded_documents(con: sqlite3.Connection) -> list[dict[str, Any]]:
+    """The open PDFs whose date came with their record (Zotero's, ``by:
+    record``), with that date and their title: what a model reading the
+    first page is measured against (``prax bench``, the dates and titles
+    suites). Personal documents are never in it."""
+    rows = con.execute(
+        "SELECT d.id, d.title, d.added_at,"
+        " json_extract(d.meta, '$.published.date') AS published FROM documents d"
+        " WHERE json_extract(d.meta, '$.published.by') = 'record'"
+        f" AND d.text_hash IS NOT NULL AND d.mime = 'application/pdf' AND {live('d')}"
+        f" AND NOT {personal_sql('d')} ORDER BY d.id"
+    ).fetchall()
+    return [dict(r) for r in rows]

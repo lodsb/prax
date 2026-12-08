@@ -1,0 +1,340 @@
+"""One suite per step a model could serve, each asking the model what the
+step asks and scoring the answer against a reference that does not come
+from the model under test.
+
+====== ==================================== ====================================
+suite  reference                            primary score
+====== ==================================== ====================================
+dates  the record's date (Zotero)           year right
+titles the record's title (Zotero)          title right (its words, in order)
+extract one reader's live edges on the      edges in common with them
+       documents it read (Sonnet's)
+ask    a question set (``questions-*.yaml``) a cited passage of the expected
+                                            document matches
+vision figures of open documents            none: the readings side by side,
+                                            for a person to grade
+====== ==================================== ====================================
+
+The documents are drawn with a fixed seed, the same for every model, and
+never a personal one (``store.recorded_documents``, ``pictured_figures``);
+a set file names its own. Each suite counts the replies off the step's
+format apart from wrong answers, since a format miss is mended by a grammar
+or a prompt and a wrong answer is not. A suite whose set is missing is
+skipped and says so (the sets of the owner's library are not in the
+repository).
+"""
+
+from __future__ import annotations
+
+import random
+import re
+import sqlite3
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from prax import models, store
+
+TEXT_CHARS = 20_000  # what a first-page reading is given at most
+
+
+@dataclass
+class Options:
+    sample: int = 120  # documents for dates and titles
+    figures: int = 15  # figures for vision
+    seed: int = 3
+    sets: Path = Path("tests/eval")  # the set files (extract.yaml, questions-*.yaml)
+    ask_sets: tuple[str, ...] = ("questions-relations.yaml",)
+
+
+@dataclass
+class Score:
+    suite: str
+    model: str
+    n: int  # items asked
+    primary: str  # the metric that decides between two models
+    of: str = ""  # the metric the primary is a share of (else the items)
+    metrics: dict[str, float] = field(default_factory=dict)
+    seconds: float = 0.0
+    off_format: int = 0  # replies off the step's format
+    items: list[dict[str, Any]] = field(default_factory=list)  # ids, never titles
+    note: str = ""
+
+    @property
+    def value(self) -> float:
+        return float(self.metrics.get(self.primary, 0.0))
+
+    @property
+    def out_of(self) -> float:
+        return float(self.metrics.get(self.of, 0.0)) if self.of else float(self.n)
+
+
+class Skipped(Exception):
+    """The suite cannot run here (its set is missing): the reason."""
+
+
+def _drawn(rows: list[Any], n: int, seed: int) -> list[Any]:
+    rows = list(rows)
+    random.Random(seed).shuffle(rows)
+    return rows[:n]
+
+
+def _text(con: sqlite3.Connection, doc_id: int) -> str:
+    doc = store.get_document(con, doc_id, max_chars=TEXT_CHARS)
+    return str(doc["text"] or "") if doc else ""
+
+
+# --------------------------------------------------------------- dates
+
+
+def dates(con: sqlite3.Connection, spec: models.ModelSpec, o: Options) -> Score:
+    from prax.writing import dates as reading
+
+    runtime = models.runtime(spec)
+    s = Score("dates", spec.name, 0, "year right")
+    m = {"answered": 0, "year right": 0, "month right": 0, "months compared": 0}
+    t0 = time.monotonic()
+    for row in _drawn(store.recorded_documents(con), o.sample, o.seed):
+        text = _text(con, row["id"])
+        if not text.strip():
+            continue
+        s.n += 1
+        raw, _usage = reading.ask_date(runtime, text, row["title"] or "")
+        got = reading.checked(raw, text)
+        gold = str(row["published"] or "")
+        if reading.off_format(raw):
+            s.off_format += 1
+        item: dict[str, Any] = {"doc": row["id"], "gold": gold}
+        if got is not None:
+            m["answered"] += 1
+            item["date"] = got.date
+            if got.date[:4] == gold[:4]:
+                m["year right"] += 1
+                if len(got.date) >= 7 and len(gold) >= 7:
+                    m["months compared"] += 1
+                    m["month right"] += got.date[:7] == gold[:7]
+        s.items.append(item)
+    s.metrics = {k: float(v) for k, v in m.items()}
+    s.seconds = time.monotonic() - t0
+    return s
+
+
+# -------------------------------------------------------------- titles
+
+_WORD = re.compile(r"\w+", re.UNICODE)
+
+
+def same_title(got: str, gold: str) -> bool:
+    """The record's title and the model's agree: the shorter one's words,
+    case aside, are the start of the longer one's, or nine in ten of the
+    record's words are there (a subtitle left out or added, a colon read as
+    a dash)."""
+    a = [w.casefold() for w in _WORD.findall(got)]
+    b = [w.casefold() for w in _WORD.findall(gold)]
+    if not a or not b:
+        return False
+    n = min(len(a), len(b))
+    if n >= 3 and a[:n] == b[:n]:
+        return True
+    return len(set(a) & set(b)) >= 0.9 * len(set(b))
+
+
+def titles(con: sqlite3.Connection, spec: models.ModelSpec, o: Options) -> Score:
+    from prax.writing import titles as reading
+
+    runtime = models.runtime(spec)
+    s = Score("titles", spec.name, 0, "title right")
+    m = {"answered": 0, "title right": 0}
+    t0 = time.monotonic()
+    for row in _drawn(store.recorded_documents(con), o.sample, o.seed + 1):
+        gold = str(row["title"] or "")
+        text = _text(con, row["id"])
+        if not text.strip() or not reading.acceptable(gold, filename=None):
+            continue
+        s.n += 1
+        guess = reading.guess_title(
+            runtime, text, filename=None, heading=reading.first_heading(text)
+        )
+        item: dict[str, Any] = {"doc": row["id"]}
+        if guess is None:
+            s.off_format += 1  # nothing usable came back
+        else:
+            m["answered"] += 1
+            item["right"] = same_title(guess.title, gold)
+            m["title right"] += item["right"]
+        s.items.append(item)
+    s.metrics = {k: float(v) for k, v in m.items()}
+    s.seconds = time.monotonic() - t0
+    return s
+
+
+# ------------------------------------------------------------- extract
+
+
+def _set(o: Options, name: str) -> Any:
+    path = o.sets / name
+    if not path.is_file():
+        raise Skipped(f"no {path}")
+    return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+
+
+def extract(con: sqlite3.Connection, spec: models.ModelSpec, o: Options) -> Score:
+    """``extract.yaml``: ``reference``, the producer whose live edges an
+    extraction is compared with (the beginning of its name:
+    ``claude-sonnet``), and ``documents``, the ids, or ``sample``, how many
+    of the documents it read to draw. One reader's edges, never the live
+    edges as a whole: those are mostly a local model's, and a model met its
+    own earlier extraction there (2026-12-08: the 27B 69 against 51)."""
+    from prax.graph import extraction
+
+    conf = _set(o, "extract.yaml")
+    reference = str(conf.get("reference") or "")
+    if not reference:
+        raise Skipped("extract.yaml names no reference producer")
+    ids = [int(i) for i in (conf.get("documents") or [])]
+    if not ids:
+        ids = _drawn(
+            store.documents_read_by(con, reference),
+            int(conf.get("sample") or 12),
+            o.seed,
+        )
+    if not ids:
+        raise Skipped(f"no open document has live edges of {reference}")
+    ext = extraction.for_spec(spec)
+    s = Score("extract", spec.name, 0, "in common", of="reference", note=reference)
+    m = {"triples": 0, "valid": 0, "reference": 0, "in common": 0}
+    misses = dict(models.FORMAT)
+    t0 = time.monotonic()
+    for doc_id in ids:
+        doc = extraction.build_input(con, doc_id)
+        onto = doc.ontology()
+        result = ext.extract(doc)
+        s.n += 1
+        valid = 0
+        for t in result.triples:
+            try:
+                onto.check_edge(t.src_type, t.rel, t.dst_type)
+                valid += 1
+            except ValueError:
+                pass
+        ref = store.stated_by_document(con, doc_id, producer=reference)
+        common = len(ref & {(t.rel, t.dst.lower()) for t in result.triples})
+        m["triples"] += len(result.triples)
+        m["valid"] += valid
+        m["reference"] += len(ref)
+        m["in common"] += common
+        s.items.append(
+            {"doc": doc_id, "triples": len(result.triples), "valid": valid,
+             "reference": len(ref), "in common": common}
+        )  # fmt: skip
+    # a server that ignores the grammar counts its misses (models.FORMAT)
+    s.off_format = models.FORMAT["missed"] - misses["missed"]
+    s.metrics = {k: float(v) for k, v in m.items()}
+    s.seconds = time.monotonic() - t0
+    return s
+
+
+# ----------------------------------------------------------------- ask
+
+
+def score_answer(q: dict[str, Any], result: dict[str, Any]) -> dict[str, bool]:
+    """``eval_ask.py``'s scores of one answer: the expected document among
+    the passages (``sources``), cited (``cited``), and a cited passage of it
+    matching the question's ``expect`` (``match``)."""
+    want = q["expect_doc"] if isinstance(q["expect_doc"], list) else [q["expect_doc"]]
+    expect = re.compile(q.get("expect") or ".", re.IGNORECASE)
+    passages = result.get("passages") or []
+    cited_n = {c["n"] for c in result.get("citations") or []}
+    cited = [p for p in passages if p["n"] in cited_n]
+    return {
+        "sources": any(p["doc_id"] in want for p in passages),
+        "cited": any(p["doc_id"] in want for p in cited),
+        "match": any(
+            p["doc_id"] in want and expect.search(p.get("text") or "") for p in cited
+        ),
+    }
+
+
+def ask(con: sqlite3.Connection, spec: models.ModelSpec, o: Options) -> Score:
+    """The host's ask with this model answering, at the host's steps
+    (``steps.ask.steps``), over each set of ``Options.ask_sets``."""
+    from prax.answering import ask as asking
+
+    questions: list[dict[str, Any]] = []
+    for name in o.ask_sets:
+        with_set = _set(o, name)
+        questions += list(with_set.get("questions") or [])
+    if not questions:
+        raise Skipped("the question sets hold no questions")
+    answerer = asking.answerer_named(spec.name)
+    steps = asking.default_steps()
+    s = Score("ask", spec.name, 0, "match", note=f"{steps} steps")
+    m = {"sources": 0, "cited": 0, "match": 0, "failed": 0}
+    t0 = time.monotonic()
+    for i, q in enumerate(questions):
+        s.n += 1
+        try:
+            result = asking.ask(con, q["q"], answerer=answerer, steps=steps)
+        except Exception as exc:  # noqa: BLE001 - one question's failure, counted
+            m["failed"] += 1
+            s.items.append({"q": i, "error": str(exc)[:200]})
+            continue
+        got = score_answer(q, result)
+        for k, v in got.items():
+            m[k] += v
+        s.items.append({"q": i, **got})
+    s.metrics = {k: float(v) for k, v in m.items()}
+    s.seconds = time.monotonic() - t0
+    return s
+
+
+# -------------------------------------------------------------- vision
+
+
+def vision(con: sqlite3.Connection, spec: models.ModelSpec, o: Options) -> Score:
+    """Each figure read with the vision step's prompt. What a reading is
+    worth only a person can say against the picture: the readings go to
+    the report, the score counts the ones that came back."""
+    from prax.parsers import figures
+    from prax.parsers import vision as seeing
+
+    s = Score("vision", spec.name, 0, "answered", note="graded by a person")
+    m = {"answered": 0, "characters": 0}
+    t0 = time.monotonic()
+    for doc_id, ref in _drawn(store.pictured_figures(con), o.figures, o.seed):
+        info = store.original_info(con, doc_id)
+        found = store.figure_blob(ref)
+        if found is None and info is not None and info["path"].exists():
+            found = figures.find(info["path"].read_bytes(), ref)
+        if found is None:
+            continue
+        s.n += 1
+        item: dict[str, Any] = {"doc": doc_id, "figure": ref}
+        try:
+            text, _who = seeing.read(
+                found[0], seeing.PROMPT, spec=spec, max_tokens=3000
+            )
+        except Exception as exc:  # noqa: BLE001 - one figure's failure, counted
+            item["error"] = str(exc)[:200]
+            s.off_format += 1
+        else:
+            m["answered"] += bool(text.strip())
+            m["characters"] += len(text)
+            item["reading"] = text
+        s.items.append(item)
+    s.metrics = {k: float(v) for k, v in m.items()}
+    s.seconds = time.monotonic() - t0
+    return s
+
+
+# the suites by name, and the step each measures a model for
+SUITES = {
+    "dates": (dates, "dates"),
+    "titles": (titles, "titles"),
+    "extract": (extract, "extract"),
+    "ask": (ask, "ask"),
+    "vision": (vision, "vision"),
+}

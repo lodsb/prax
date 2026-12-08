@@ -894,9 +894,18 @@ def current(step: str = "extract") -> Extractor:
         raise RuntimeError(
             f"extraction is off: steps.{step}.model / PRAX_{step.upper()} is none"
         )
+    return for_spec(spec, step)
+
+
+def for_spec(spec: Any, step: str = "extract") -> Extractor:
+    """The extractor for the model ``spec`` with the step's settings
+    (``max_triples``, ``effort``): what ``current`` builds for the step's
+    own model, and ``prax bench`` for another."""
+    from prax import models
+
+    opts = models.settings(step)
     if spec.kind == "stub":
         return StubExtractor()
-    opts = models.settings(step)
     if spec.kind == "claude":
         assert spec.model is not None
         return ClaudeExtractor(

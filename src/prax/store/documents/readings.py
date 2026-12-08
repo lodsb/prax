@@ -24,6 +24,7 @@ from ..base import (
     marks,
     meta_of,
     now,
+    personal_sql,
     rows_in,
 )
 from .meta import DOCTYPES, _of_this_text, _put_meta, get_meta, sure_labels, update_meta
@@ -902,3 +903,17 @@ def note_ocr_progress(
         request_reading(con, doc_id, extractor, by="ocr-window")
     got: dict[str, Any] = meta["ocr"]
     return got
+
+
+@_reading
+def pictured_figures(con: sqlite3.Connection) -> list[tuple[int, str]]:
+    """(document, figure reference) of every figure with a picture behind
+    it in an open, live document: what a vision model is measured on
+    (``prax bench``, the vision suite). Personal documents are never in it."""
+    rows = con.execute(
+        "SELECT c.doc_id, json_extract(c.data, '$.ref') FROM chunks c"
+        " JOIN documents d ON d.id = c.doc_id WHERE c.kind = 'figure'"
+        f" AND json_extract(c.data, '$.ref') IS NOT NULL AND {live('d')}"
+        f" AND NOT {personal_sql('d')} ORDER BY c.id"
+    ).fetchall()
+    return [(int(r[0]), str(r[1])) for r in rows]

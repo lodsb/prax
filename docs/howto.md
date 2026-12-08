@@ -1865,6 +1865,44 @@ queries lose a lot, as with the ONNX rerankers on 2026-09-08. Reranking
 stays off. The route is there for a document-aware candidate (title,
 heading path, chunk) later.
 
+### Trying a new model: `prax bench`
+
+`prax bench` (`prax.bench`) asks a model what each step asks and scores
+the answers against a reference no model under test wrote, beside the
+model the step uses now. Add the model to `models:` with its `serve:`
+block and a role under `run:` (`swap: auto`), then run it on a copy of
+the store:
+
+    PRAX_DATA_DIR=~/prax-copy PRAX_CONFIG=~/prax-data/prax.yaml \
+        prax bench server-new                       # every suite
+    ... prax bench server-new --suite dates titles  # some
+    ... prax bench server-new --against none        # no comparison
+
+| suite | asks | reference | score |
+|---|---|---|---|
+| `dates` | the `dates` step's line, 120 documents | the record's date (Zotero) | year right |
+| `titles` | the `titles` step's guess, 120 documents | the record's title | title right |
+| `extract` | the `extract` step on documents one reader read | that reader's live edges (`reference` in `extract.yaml`, Sonnet's) | edges in common |
+| `ask` | `ask` at `steps.ask.steps` over `questions-relations.yaml` | the expected document | a cited passage matches |
+| `vision` | the vision prompt on 15 figures | none | the readings side by side, for a person |
+
+`PRAX_CONFIG` names the live prax.yaml, so the bench sees the host's
+models and roles while it reads the copy. It refuses the live data
+directory: an ask records its query, and a measurement writes nothing
+there. Each model's role holds the card for all of its suites (`prax up
+--swap ROLE --hold`, given back at the end), so a run swaps once a
+model. Documents are drawn with `--seed` (3) and never a personal one.
+A reply off the step's format is counted apart (`off format`) from a
+wrong answer. The verdict beside each other model is `better` or
+`worse` when it differs by more than 5% of the items (at least two),
+else `close`. The report and the per-item results (document ids, never
+a title) are kept in `bench/` beside prax.yaml. A paid model is asked
+only with `--allow-paid`: the bench sends it the library's text. The
+extract suite compares with one reader only: the live edges as a whole
+are mostly a local model's, and a model met its own earlier extraction
+there. The sets of the extract and ask suites are read from `--sets`
+(`tests/eval`); a suite whose set is missing is skipped and says so.
+
 ## 3i. Ask: questions answered from the library
 
 What the asking model may do, what it may not, what each move costs

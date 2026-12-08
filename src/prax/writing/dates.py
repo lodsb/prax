@@ -101,11 +101,26 @@ def checked(answer: str, text: str) -> Dated | None:
     return Dated(got[0], got[1], words[:200], confidence)
 
 
+def ask_date(
+    runtime: models.Runtime, text: str, title: str
+) -> tuple[str, dict[str, int]]:
+    """The model's line as it wrote it, and the usage (``prax bench`` reads
+    the line itself: a reply off the ``DATE | WORDS`` line is a format miss,
+    not an abstention)."""
+    return runtime.chat(
+        SYSTEM, user_message(text, title), max_tokens=80, temperature=0.0, stop=["\n"]
+    )
+
+
+def off_format(answer: str) -> bool:
+    """Whether the model's line is neither ``DATE | WORDS`` nor ``none``."""
+    line = (answer.splitlines() or [""])[0].strip()
+    return not _LINE.match(line) and line.lower().rstrip(".") != "none"
+
+
 def read_date(
     runtime: models.Runtime, text: str, title: str
 ) -> tuple[Dated | None, dict[str, int]]:
     """Ask the model; the checked answer and the usage."""
-    out, usage = runtime.chat(
-        SYSTEM, user_message(text, title), max_tokens=80, temperature=0.0, stop=["\n"]
-    )
+    out, usage = ask_date(runtime, text, title)
     return checked(out, text), usage

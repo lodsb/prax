@@ -139,11 +139,12 @@ def read(
     model: str | None = None,
     claude_only: bool = False,
     max_tokens: int = 2000,
+    spec: Any = None,
 ) -> tuple[str, str]:
     """One image and one prompt through the vision model: the text it
     wrote and the model's name. ``model`` names a Claude model outright;
-    otherwise the ``vision`` step says which model, Claude or a
-    vision-capable server."""
+    ``spec`` a model of prax.yaml (``prax bench``); otherwise the
+    ``vision`` step says which model, Claude or a vision-capable server."""
     from prax.parsers import ExtractionError
 
     mt = media_type(data)
@@ -154,7 +155,7 @@ def read(
     if model is None:
         from prax import models
 
-        spec = models.resolve("vision")
+        spec = spec or models.resolve("vision")
         if spec is None or spec.kind not in ("claude", "openai"):
             raise RuntimeError(
                 "images need a Claude model or a vision-capable server"

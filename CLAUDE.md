@@ -109,7 +109,9 @@ revisit threshold, under "Decision thresholds" below.
    `eval_quality.py`, `eval_faces.py`, `eval_events.py`,
    `bench_world_dates.py`,
    `compare_extractors.py`, `bench_extractor.py`,
-   `make_zotero_fixture.py`, and `check_private.py`, the pre-commit guard
+   `make_zotero_fixture.py`, `prax bench` (`prax.bench`, through `prax.store`
+   on a copy only: it refuses the supervisor's data directory), and
+   `check_private.py`, the pre-commit guard
    against the owner's private data; the eval scripts and the guard
    read-only)
    still open the file.
@@ -415,7 +417,8 @@ reference `docs/ask.md`.
   reranker and vector index, model files, pricing, budget, usage),
   `capture` (the inbox, drop folders, the pipeline, a document's routes),
   `host` (`prax up`, autostart, the tray, the door's clock, the machine's
-  memory) and `wall` (tokens and what is personal). A new module goes
+  memory), `wall` (tokens and what is personal) and `bench` (models
+  measured on the steps they could serve: `prax bench`). A new module goes
   into the package whose sentence it fits, and a package's `__init__`
   re-exports nothing: a caller writes `from prax.text import markup`.
 - gpulease, the card's broker (plan item AY 3), is its own repository
