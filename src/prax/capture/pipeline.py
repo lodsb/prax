@@ -382,8 +382,5 @@ def _has_outline(con: sqlite3.Connection, doc_id: int) -> bool:
     doc = store.get_document(con, doc_id, max_chars=0)
     if not doc or doc.get("mime") != "application/pdf":
         return False
-    try:
-        data = store.original_file(con, doc["hash"]).read_bytes()
-    except OSError:
-        return False
-    return readings.has_outline(data)
+    path = store.original_file(con, doc["hash"])
+    return path.is_file() and readings.has_outline(path)

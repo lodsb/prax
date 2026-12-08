@@ -232,3 +232,24 @@ def test_a_caller_s_own_check_takes_the_grammar_s_place() -> None:
     assert "no action line" in back and "search: …" in back
     got = {k: models.FORMAT[k] - before[k] for k in before}
     assert got == {"checked": 2, "missed": 1, "mended": 1}
+
+
+def test_a_reply_is_parsed_once_when_it_follows_and_twice_when_not(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from prax import models
+
+    parses: list[str] = []
+    real = gbnf.Grammar.check
+
+    def counted(self: gbnf.Grammar, text: str) -> Any:
+        parses.append(text)
+        return real(self, text)
+
+    monkeypatch.setattr(gbnf.Grammar, "check", counted)
+    assert models.format_miss(GRAMMAR, "answer: yes") is None
+    assert len(parses) == 1
+    parses.clear()
+    miss = models.format_miss(GRAMMAR, "answer: perhaps")
+    assert miss is not None and len(parses) == 2  # was three (review A6)
+    assert models._grammar.cache_info().maxsize == 64

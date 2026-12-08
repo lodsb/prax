@@ -13,6 +13,7 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -257,20 +258,20 @@ def _proc_start(pid: int) -> str | None:
     return stat[stat.rfind(")") + 2 :].split()[19]
 
 
-def descendants(pid: int) -> dict[int, str]:
-    """Every live process below ``pid`` with its start time, from /proc;
-    empty where there is none (Windows has the role's job object). A child
-    that started a session of its own (``setsid``, as surya's servers do)
-    is still below its parent while the parent lives, and only then, so a
-    role's tree is taken while it runs (``Supervisor._remember_tree``)."""
-    if sys.platform == "win32":
-        return {}
+# the host's process table as last scanned: (when, parent -> children,
+# pid -> start time), shared by every role's thread (review of
+# 2026-12-05, H5: each running role scanned all of /proc on its own)
+_table: tuple[float, dict[int, list[int]], dict[int, str]] | None = None
+_table_lock = threading.Lock()
+
+
+def _scan() -> tuple[dict[int, list[int]], dict[int, str]]:
     children: dict[int, list[int]] = {}
     starts: dict[int, str] = {}
     try:
         entries = os.listdir("/proc")
     except OSError:
-        return {}
+        return children, starts
     for entry in entries:
         if not entry.isdigit():
             continue
@@ -281,11 +282,35 @@ def descendants(pid: int) -> dict[int, str]:
         fields = stat[stat.rfind(")") + 2 :].split()
         children.setdefault(int(fields[1]), []).append(int(entry))
         starts[int(entry)] = fields[19]
+    return children, starts
+
+
+def _process_table(max_age: float) -> tuple[dict[int, list[int]], dict[int, str]]:
+    """The process table, scanned again only when the last scan is older
+    than ``max_age`` seconds; threads asking at once share one scan."""
+    global _table
+    with _table_lock:
+        now = time.monotonic()
+        if _table is None or now - _table[0] > max_age:
+            _table = (now, *_scan())
+        return _table[1], _table[2]
+
+
+def descendants(pid: int, max_age: float = 0.0) -> dict[int, str]:
+    """Every live process below ``pid`` with its start time, from /proc;
+    empty where there is none (Windows has the role's job object). A child
+    that started a session of its own (``setsid``, as surya's servers do)
+    is still below its parent while the parent lives, and only then, so a
+    role's tree is taken while it runs (``Supervisor._remember_tree``).
+    ``max_age``: a scan of /proc at most that old will do."""
+    if sys.platform == "win32":
+        return {}
+    children, starts = _process_table(max_age)
     out: dict[int, str] = {}
     todo = list(children.get(pid, []))
     while todo:
         child = todo.pop()
-        if child in out:
+        if child in out or child not in starts:
             continue
         out[child] = starts[child]
         todo.extend(children.get(child, []))

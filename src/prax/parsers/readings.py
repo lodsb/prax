@@ -5,6 +5,8 @@ image described by the vision model.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from prax.parsers import figures
 
 from .base import ExtractionError
@@ -94,14 +96,17 @@ def _outline(
     return outline.apply(previous, toc)
 
 
-def has_outline(data: bytes) -> bool:
+def has_outline(source: bytes | Path) -> bool:
     """Whether a PDF carries an outline of ``outline.MIN_ENTRIES`` or more,
-    which the door reads before it asks for the reading."""
+    which the door reads before it asks for the reading. ``source`` is the
+    PDF's bytes or its path; the door passes the path, so MuPDF reads the
+    outline from the file rather than a copy of a whole book in the door's
+    memory (review of 2026-12-05, G3)."""
     from prax.parsers import outline
     from prax.parsers.pdf import _pymupdf_open
 
     try:
-        with _pymupdf_open(data) as doc:
+        with _pymupdf_open(source) as doc:
             return len(outline.entries(doc)) >= outline.MIN_ENTRIES
     except Exception:  # noqa: BLE001 - MuPDF's errors: no outline to read
         return False

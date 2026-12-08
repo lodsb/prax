@@ -1247,7 +1247,10 @@ class Supervisor:
         """Add what runs below the role's process now to what it is known
         to have started (``process.descendants``)."""
         if proc.poll() is None:
-            self.trees[name] = {**self.trees.get(name, {}), **descendants(proc.pid)}
+            self.trees[name] = {
+                **self.trees.get(name, {}),
+                **descendants(proc.pid, max_age=self.tick),
+            }
 
     def _end_leftovers(self, name: str) -> None:
         """End what the role started and left running when it ended: a

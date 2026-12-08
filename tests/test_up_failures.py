@@ -381,3 +381,32 @@ def test_a_held_swap_stays_until_unswap(
     assert cli.main(["up", "--swap", "marker", "--hold"]) == 0
     assert "until prax up --unswap" in capsys.readouterr().out
     assert asked == [("marker", "idle"), ("marker", "never")]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="/proc")
+def test_role_threads_share_one_scan_of_proc(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each running role took its process tree with a scan of all of /proc
+    of its own (review of 2026-12-05, H5): one scan a supervisor tick does."""
+    from prax.host import process
+
+    scans: list[str] = []
+    real = os.listdir
+
+    def counted(path: str) -> list[str]:
+        if path == "/proc":
+            scans.append(path)
+        return real(path)
+
+    monkeypatch.setattr(process, "_table", None)
+    monkeypatch.setattr(process.os, "listdir", counted)
+    child = subprocess.Popen(["sleep", "5"])
+    try:
+        for _ in range(3):  # three roles' threads in one tick
+            tree = process.descendants(os.getpid(), max_age=5.0)
+        assert child.pid in tree
+        assert len(scans) == 1
+        process.descendants(os.getpid())  # max_age 0: a fresh scan
+        assert len(scans) == 2
+    finally:
+        child.kill()
+        child.wait()

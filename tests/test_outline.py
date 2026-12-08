@@ -96,3 +96,44 @@ def test_the_door_asks_for_it_after_a_layout_read_of_a_pdf_with_an_outline(
     store.index_text(con, other, _text(PAGES), text_source="latex-source/1")
     pipeline.follow_ups(con, other, stamp="latex-source/1", action="created")
     assert "outline" not in {r["extractor"] for r in store.pending_readings(con, other)}
+
+
+def test_a_long_outline_is_placed_without_a_scan_per_entry() -> None:
+    import time
+
+    # 1,000 pages, one outline entry each: about 1 s here when every entry scanned
+    # every line (review of 2026-12-05, G2)
+    pages = [f"Part {n}\n\n" + "a line of prose here\n" * 20 for n in range(1, 1001)]
+    text = "".join(f"{p}\n{markup.page_break(n)}" for n, p in enumerate(pages, 1))
+    toc = [(1, f"Part {n}", n) for n in range(1, 1001)]
+    t0 = time.perf_counter()
+    new, found = outline.place(text, toc)
+    assert found == 1000
+    assert time.perf_counter() - t0 < 0.3  # 0.03 s here; 1.0 s before
+    assert "# Part 1000" in new
+
+
+def test_the_door_reads_the_outline_from_the_file_not_a_copy_in_memory(
+    con: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pathlib import Path
+
+    from prax.parsers import readings
+
+    data = _pdf_with_outline()
+    doc = store.register(con, data, mime="application/pdf", title="Tape")["doc_id"]
+    path = store.original_file(con, store.get_document(con, doc)["hash"])
+    assert readings.has_outline(path) and readings.has_outline(data)
+
+    given: list[object] = []
+    real = readings.has_outline
+
+    def seen(source: bytes | Path) -> bool:  # the door must not load a book whole (G3)
+        given.append(source)
+        return real(source)
+
+    monkeypatch.setattr(readings, "has_outline", seen)
+    store.index_text(con, doc, _text(PAGES), text_source="pymupdf4llm/2")
+    pipeline.follow_ups(con, doc, stamp="pymupdf4llm/2", action="created")
+    assert "outline" in {r["extractor"] for r in store.pending_readings(con, doc)}
+    assert given and all(isinstance(g, Path) for g in given)

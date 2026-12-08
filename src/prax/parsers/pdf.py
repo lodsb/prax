@@ -27,9 +27,13 @@ from .base import (
 # ---------------------------------------------------------------- backends
 
 
-def _pymupdf_open(data: bytes) -> Any:  # a pymupdf.Document, imported lazily
+def _pymupdf_open(source: bytes | Path) -> Any:  # a pymupdf.Document, lazily
+    """A PDF from its bytes, or from its path (read from the file as
+    needed, not loaded whole)."""
     pymupdf = importlib.import_module("pymupdf")
-    return pymupdf.open(stream=data, filetype="pdf")
+    if isinstance(source, Path):
+        return pymupdf.open(str(source), filetype="pdf")
+    return pymupdf.open(stream=source, filetype="pdf")
 
 
 PROBE_PAGES = 5  # the first pages sampled to decide whether a PDF has a text layer

@@ -103,9 +103,15 @@ class _Lines:
             )
             if is_mark:
                 k += 1
+        # page -> its lines, built once: a scan of every line for each
+        # outline entry took 2.7 s for a book of 1,000 pages and entries
+        # (review of 2026-12-05, G2)
+        self._on: dict[int, list[int]] = {}
+        for i, p in enumerate(self.page):
+            self._on.setdefault(p, []).append(i)
 
     def on(self, page: int) -> list[int]:
-        return [i for i, p in enumerate(self.page) if p == page]
+        return self._on.get(page, [])
 
 
 def apply(text: str, toc: list[tuple[int, str, int]]) -> str:

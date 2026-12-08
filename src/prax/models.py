@@ -47,7 +47,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
-from functools import cache
+from functools import cache, lru_cache
 from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import urlparse
@@ -721,7 +721,8 @@ class OpenAIRuntime:
 FORMAT = {"checked": 0, "missed": 0, "mended": 0}
 
 
-@cache
+# bounded: a caller may build a grammar per request (review of 2026-12-05, A6)
+@lru_cache(maxsize=64)
 def _grammar(text: str) -> Any:
     from prax.text import gbnf
 
@@ -741,9 +742,10 @@ def format_miss(grammar: str, reply: str) -> Any:
     if g is None:
         return None
     text = reply.strip()
-    if g.follows(text + "\n") or g.follows(text):
+    miss = g.check(text + "\n")  # one parse for a reply that follows
+    if miss is None or g.follows(text):
         return None
-    return g.check(text + "\n")
+    return miss
 
 
 def _miss_said(grammar: str, reply: str) -> str | None:
