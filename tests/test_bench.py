@@ -217,3 +217,27 @@ def test_extraction_is_compared_with_one_reader_s_edges_only(
     }
     assert store.documents_read_by(con, "claude-sonnet") == [d]
     assert store.documents_read_by(con, "nobody") == []
+
+
+def test_a_schematic_reading_counts_the_parts_it_names_once() -> None:
+    designators, values = suites.parts_named(
+        "R12 100k, C3 10uF, C4 4.7 µF and C4 again, Q1 BC182, R7 47Ω,"
+        " a 1 kHz tone, 2N3904"
+    )
+    assert designators == {"R12", "C3", "C4", "Q1", "R7"}
+    assert values == {"100k", "10uF", "4.7uF", "47Ω"}
+
+
+def test_the_schematics_suite_draws_only_figures_called_a_schematic(
+    con: sqlite3.Connection,
+) -> None:
+    a, b = "a" * 64, "b" * 64
+    text = (
+        "A preamp.\n\n"
+        f"![Schematic of the preamp](figure:{a})\n\n"
+        f"![A photo of the microphone](figure:{b})\n"
+    )
+    d = store.register(con, text.encode(), mime="text/markdown", title="T")["doc_id"]
+    store.index_text(con, d, text)
+    assert {r for _, r in store.pictured_figures(con)} == {a, b}
+    assert [r for _, r in store.pictured_figures(con, "schematic")] == [a]

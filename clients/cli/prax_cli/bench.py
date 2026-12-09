@@ -18,6 +18,8 @@ def bench(a: Any) -> int:
         o.sample = a.sample
     if a.figures:
         o.figures = a.figures
+    if a.schematics:
+        o.schematics = a.schematics
     if a.ask_set:
         o.ask_sets = tuple(a.ask_set)
     try:

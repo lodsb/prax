@@ -1885,6 +1885,7 @@ the store:
 | `extract` | the `extract` step on documents one reader read | that reader's live edges (`reference` in `extract.yaml`, Sonnet's) | edges in common |
 | `ask` | `ask` at `steps.ask.steps` over `questions-relations.yaml` | the expected document | a cited passage matches |
 | `vision` | the vision prompt on 15 figures | none | the readings side by side, for a person |
+| `schematics` | the vision prompt on 20 circuit figures, those an earlier reading named a resistor in (`--schematics N`) | none | designators and values named (`suites.parts_named`); the readings side by side, for a person |
 
 `PRAX_CONFIG` names the live prax.yaml, so the bench sees the host's
 models and roles while it reads the copy. It refuses the live data

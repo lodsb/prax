@@ -496,6 +496,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     s.add_argument("--sample", type=int, help="documents for dates and titles (120)")
     s.add_argument("--figures", type=int, help="figures for vision (15)")
+    s.add_argument("--schematics", type=int, help="figures for schematics (20)")
     s.add_argument("--seed", type=int, default=3)
     s.add_argument(
         "--sets",

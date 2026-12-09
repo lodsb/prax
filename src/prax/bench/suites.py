@@ -13,6 +13,8 @@ ask    a question set (``questions-*.yaml``) a cited passage of the expected
                                             document matches
 vision figures of open documents            none: the readings side by side,
                                             for a person to grade
+schem- figures an earlier reading named a   designators and values named; the
+atics  resistor in (circuits)               readings side by side, for a person
 ====== ==================================== ====================================
 
 The documents are drawn with a fixed seed, the same for every model, and
@@ -45,6 +47,7 @@ TEXT_CHARS = 20_000  # what a first-page reading is given at most
 class Options:
     sample: int = 120  # documents for dates and titles
     figures: int = 15  # figures for vision
+    schematics: int = 20  # figures for schematics
     seed: int = 3
     sets: Path = Path("tests/eval")  # the set files (extract.yaml, questions-*.yaml)
     ask_sets: tuple[str, ...] = ("questions-relations.yaml",)
@@ -298,13 +301,59 @@ def vision(con: sqlite3.Connection, spec: models.ModelSpec, o: Options) -> Score
     """Each figure read with the vision step's prompt. What a reading is
     worth only a person can say against the picture: the readings go to
     the report, the score counts the ones that came back."""
+    return _figures(con, spec, o, "vision", "", o.figures)
+
+
+# a part's designator (R12, C3, Q1, U4A, VR2) and a component value with its
+# unit or multiplier (100k, 4.7uF, 10 µF, 47 Ω, 2N3904 is a designator-free
+# part number and not counted)
+DESIGNATOR = re.compile(r"\b(?:R|C|L|Q|D|U|IC|VR|RV|T|J|SW|K|TR)\d{1,3}[A-Z]?\b")
+VALUE = re.compile(
+    r"\b\d+(?:[.,]\d+)?\s?(?:[kKMRmunpµ](?:\d+)?\s?(?:Ω|ohms?|F|H)?|Ω|ohms?|[uµnp]F|mH|V)(?![A-Za-z])"
+)
+
+
+def parts_named(text: str) -> tuple[set[str], set[str]]:
+    """The designators and the component values a reading names, each once
+    (``4.7 uF`` and ``4.7uF`` are one value)."""
+    designators = {m.group(0) for m in DESIGNATOR.finditer(text)}
+    values = {
+        re.sub(r"\s+", "", m.group(0)).replace("µ", "u").replace(",", ".")
+        for m in VALUE.finditer(text)
+    }
+    return designators, values
+
+
+def schematics(con: sqlite3.Connection, spec: models.ModelSpec, o: Options) -> Score:
+    """The vision step on circuit schematics: figures an earlier reading
+    named a resistor in, read again with the vision prompt. ("schematic"
+    draws block diagrams, network architectures and mechanical drawings,
+    2026-12-09: 3 parts named in 20 figures by the best model.) The score counts the
+    part designators and values a reading names (``parts_named``); whether
+    they are the ones printed only a person can say, so the readings go to
+    the report beside each other, as vision's do."""
+    return _figures(con, spec, o, "schematics", "resistor", o.schematics)
+
+
+def _figures(
+    con: sqlite3.Connection,
+    spec: models.ModelSpec,
+    o: Options,
+    suite: str,
+    about: str,
+    n: int,
+) -> Score:
     from prax.parsers import figures
     from prax.parsers import vision as seeing
 
-    s = Score("vision", spec.name, 0, "answered", note="graded by a person")
+    count = suite == "schematics"
+    s = Score(suite, spec.name, 0, "parts named" if count else "answered",
+              note="graded by a person")  # fmt: skip
     m = {"answered": 0, "characters": 0}
+    if count:
+        m.update({"parts named": 0, "designators": 0, "values": 0})
     t0 = time.monotonic()
-    for doc_id, ref in _drawn(store.pictured_figures(con), o.figures, o.seed):
+    for doc_id, ref in _drawn(store.pictured_figures(con, about), n, o.seed):
         info = store.original_info(con, doc_id)
         found = store.figure_blob(ref)
         if found is None and info is not None and info["path"].exists():
@@ -324,6 +373,13 @@ def vision(con: sqlite3.Connection, spec: models.ModelSpec, o: Options) -> Score
             m["answered"] += bool(text.strip())
             m["characters"] += len(text)
             item["reading"] = text
+            if count:
+                designators, values = parts_named(text)
+                item["designators"] = sorted(designators)
+                item["values"] = sorted(values)
+                m["designators"] += len(designators)
+                m["values"] += len(values)
+                m["parts named"] += len(designators) + len(values)
         s.items.append(item)
     s.metrics = {k: float(v) for k, v in m.items()}
     s.seconds = time.monotonic() - t0
@@ -337,4 +393,5 @@ SUITES = {
     "extract": (extract, "extract"),
     "ask": (ask, "ask"),
     "vision": (vision, "vision"),
+    "schematics": (schematics, "vision"),
 }

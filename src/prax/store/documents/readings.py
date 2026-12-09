@@ -906,14 +906,19 @@ def note_ocr_progress(
 
 
 @_reading
-def pictured_figures(con: sqlite3.Connection) -> list[tuple[int, str]]:
+def pictured_figures(con: sqlite3.Connection, about: str = "") -> list[tuple[int, str]]:
     """(document, figure reference) of every figure with a picture behind
     it in an open, live document: what a vision model is measured on
-    (``prax bench``, the vision suite). Personal documents are never in it."""
+    (``prax bench``, the vision suite). Personal documents are never in it.
+    ``about``: only figures whose chunk text (caption and readings) holds
+    that word, case aside (the schematics suite: ``resistor``)."""
     rows = con.execute(
         "SELECT c.doc_id, json_extract(c.data, '$.ref') FROM chunks c"
         " JOIN documents d ON d.id = c.doc_id WHERE c.kind = 'figure'"
         f" AND json_extract(c.data, '$.ref') IS NOT NULL AND {live('d')}"
-        f" AND NOT {personal_sql('d')} ORDER BY c.id"
+        f" AND NOT {personal_sql('d')}"
+        + (" AND c.text LIKE ?" if about else "")
+        + " ORDER BY c.id",
+        (f"%{about}%",) if about else (),
     ).fetchall()
     return [(int(r[0]), str(r[1])) for r in rows]

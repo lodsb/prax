@@ -171,9 +171,16 @@ def report(result: dict[str, Any]) -> str:
         )
     for what, why in result["skipped"].items():
         lines.append(f"\nskipped {what}: {why}")
-    readings = [s for s in scores if s.suite == "vision"]
+    for suite in ("vision", "schematics"):
+        lines += _readings(suite, [s for s in scores if s.suite == suite])
+    return "\n".join(lines) + "\n"
+
+
+def _readings(suite: str, readings: list[Score]) -> list[str]:
+    """A figure suite's readings side by side, for a person to grade."""
+    lines: list[str] = []
     if readings:
-        lines += ["", "## The figures, for a person to grade", ""]
+        lines += ["", f"## {suite}: the figures, for a person to grade", ""]
         figs = list(
             dict.fromkeys((i["doc"], i["figure"]) for s in readings for i in s.items)
         )
@@ -185,7 +192,7 @@ def report(result: dict[str, Any]) -> str:
                 )
                 body = item.get("reading") or item.get("error") or "(not read)"
                 lines += [f"**{s.model}**", "", body.strip(), ""]
-    return "\n".join(lines) + "\n"
+    return lines
 
 
 def save(result: dict[str, Any], text: str, out: Path | None = None) -> Path:
