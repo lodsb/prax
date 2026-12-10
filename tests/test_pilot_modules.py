@@ -34,7 +34,7 @@ def _item(
 def test_the_modules_compose_and_people_in_music_have_relations() -> None:
     o = ontology.current()
     music = o.for_domains(["music"])
-    assert music.version == "core9+craft2+music2"
+    assert music.version == "core9+craft2+music3"
     music.check_edge("person", "plays", "musical_instrument")
     music.check_edge("music_recording", "performed_by", "person")
     music.check_edge("person", "active_in", "music_genre")
@@ -192,3 +192,35 @@ def test_the_stamps_move_to_research_eleven(con: sqlite3.Connection) -> None:
     meta = store.get_meta(con, doc)
     assert meta["extraction"]["ontology_version"] == "core9+research11+society2"
     assert meta["parts"]["plan"]["version"] == "core9+research11"
+
+
+def test_a_maqam_is_has_jins_ajnas_and_a_jins_is_not_a_mode() -> None:
+    music = ontology.current().for_domains(["music"])
+    music.check_edge("musical_mode", "has_jins", "jins")
+    music.check_edge("jins", "specializes", "jins")
+    music.check_edge("jins", "valid_in", "musical_tradition")
+    assert music.canonical_type("maqam") == "musical_mode"
+    assert music.canonical_type("tetrachord") == "jins"
+    assert not music.is_a("jins", "musical_mode")
+    # a work is never made of ajnas: a maqam typed as a work is refused there
+    try:
+        music.check_edge("musical_work", "has_jins", "jins")
+    except ValueError:
+        return
+    raise AssertionError("has_jins took a musical work")
+
+
+def test_the_stamps_move_to_music_three(con: sqlite3.Connection) -> None:
+    doc = store.ingest_text(con, "a maqam paper read under music two " * 20)["doc_id"]
+    meta = store.get_meta(con, doc)
+    meta["extraction"] = {"ontology_version": "core9+craft2+music2"}
+    meta["parts"] = {"plan": {"version": "core9+craft2+music2+research11+sound2"}}
+    store.set_meta(con, doc, meta)
+    con.executescript(
+        resources.files("prax.migrations")
+        .joinpath("0078_music_ajnas.sql")
+        .read_text(encoding="utf-8")
+    )
+    meta = store.get_meta(con, doc)
+    assert meta["extraction"]["ontology_version"] == "core9+craft2+music3"
+    assert meta["parts"]["plan"]["version"] == "core9+craft2+music3+research11+sound2"

@@ -46,8 +46,14 @@
 # `valid_in` and `takes_from` take a technique, `takes_from` a tradition
 # on the left, and `played_on` an ensemble. Only additions: migration 75
 # moves the stamps.
+# v3 (2026-12-10, ten maqam papers read under the module, plan item AV 10):
+# d'Erlanger's ajnas ("Genre Bayati", "Genre Hijaz") were typed as modes and
+# his maqamat as musical works. A `jins` is its own type, the building block
+# a maqam is made of, and `has_jins` says which a mode is made of; the
+# descriptions of mode and work say a maqam is a mode and never a work.
+# Only additions: migration 78 moves the stamps.
 module: music
-version: 2
+version: 3
 # read only where a document's domain set names it (or sound, built on
 # it): a document with no set is not read against it
 opt_in: true
@@ -62,7 +68,7 @@ entity_types:
     description: >-
       A piece of music as composed, apart from any performance or
       recording: a song, a sonata, a jazz standard, a muwashshah. By its
-      title as the text gives it.
+      title as the text gives it. A maqam, mode or raga is not a work.
   music_recording:
     parent: work
     naming: proper
@@ -83,8 +89,19 @@ entity_types:
     naming: proper
     description: >-
       A mode, maqam, raga or other named melodic system: Dorian,
-      Mixolydian, Phrygian dominant, maqam Rast, raga Yaman. The scale it is
-      a rotation of is a musical scale.
+      Mixolydian, Phrygian dominant, maqam Rast, maqam Bayati, raga Yaman,
+      makam Hicaz. A maqam is always this, never a musical work, also where
+      a text lists maqamat with their notes. The scale it is a rotation of
+      is a musical scale; the ajnas it is built from are each a jins.
+  jins:
+    parent: concept
+    naming: proper
+    description: >-
+      A jins (plural ajnas), the group of three to five notes a maqam is
+      built from, by its name: jins Rast, jins Bayati, jins Hijaz, jins
+      Saba, jins Nahawand. A text in French may call it a genre ("Genre
+      Bayati"), one in Turkish a cesni; a Greek tetrachord is one too. It
+      is a jins and never a mode, even where it shares a maqam's name.
   musical_scale:
     parent: concept
     naming: common
@@ -261,6 +278,14 @@ relation_types:
     domain: [musical_work]
     range: [musical_mode]
     description: the mode, maqam or raga the work is in, as the text states it
+  has_jins:
+    kind: eternal
+    domain: [musical_mode, musical_scale]
+    range: [jins]
+    description: >-
+      the mode or scale is made of this jins, as the text gives it (maqam
+      Bayati of jins Bayati and jins Nahawand, maqam Rast of jins Rast);
+      on which degree it stands, in the edge's context
   has_form:
     kind: eternal
     domain: [musical_work]
@@ -291,13 +316,13 @@ relation_types:
     transitive: true
     kind: eternal
     same_as: skos:broader
-    domain: [musical_instrument, musical_mode, musical_scale, chord,
+    domain: [musical_instrument, musical_mode, jins, musical_scale, chord,
              harmonic_function, chord_progression, rhythm, musical_meter,
              voice_leading, musical_form, music_genre, musical_tradition,
              tuning_system, chord_voicing, chord_tension, musical_texture,
              articulation, musical_ensemble, compositional_technique,
              playing_technique, musical_interval, musical_role]
-    range: [musical_instrument, musical_mode, musical_scale, chord,
+    range: [musical_instrument, musical_mode, jins, musical_scale, chord,
             harmonic_function, chord_progression, rhythm, musical_meter,
             voice_leading, musical_form, music_genre, musical_tradition,
             tuning_system, chord_voicing, chord_tension, musical_texture,
@@ -475,6 +500,10 @@ type_aliases:
   song: musical_work
   musical_piece: musical_work
   maqam: musical_mode
+  makam: musical_mode
+  ajnas: jins
+  tetrachord: jins
+  pentachord: jins
   raga: musical_mode
   chord_type: chord
   chord_quality: chord
@@ -515,4 +544,7 @@ relation_aliases:
   recorded_by: performed_by
   plays_instrument: plays
   instrument_of: {to: plays, reversed: true}
+  made_of_jins: has_jins
+  built_from_jins: has_jins
+  composed_of_ajnas: has_jins
   active_in_genre: active_in
