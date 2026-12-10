@@ -52,8 +52,13 @@
 # a maqam is made of, and `has_jins` says which a mode is made of; the
 # descriptions of mode and work say a maqam is a mode and never a work.
 # Only additions: migration 78 moves the stamps.
+# v4 (2026-12-10, the user): the type is the general one, `scale_segment`,
+# and `jins` its Arabic word beside the Turkish cesni, the Greek
+# tetrachord and the Persian dang, as `musical_mode` is the type and maqam
+# and raga its words; `has_jins` is `has_scale_segment`. A rename:
+# migration 79 retypes the entities and restates the edges.
 module: music
-version: 3
+version: 4
 # read only where a document's domain set names it (or sound, built on
 # it): a document with no set is not read against it
 opt_in: true
@@ -92,16 +97,19 @@ entity_types:
       Mixolydian, Phrygian dominant, maqam Rast, maqam Bayati, raga Yaman,
       makam Hicaz. A maqam is always this, never a musical work, also where
       a text lists maqamat with their notes. The scale it is a rotation of
-      is a musical scale; the ajnas it is built from are each a jins.
-  jins:
+      is a musical scale; the ajnas it is built from are each a scale
+      segment.
+  scale_segment:
     parent: concept
     naming: proper
     description: >-
-      A jins (plural ajnas), the group of three to five notes a maqam is
-      built from, by its name: jins Rast, jins Bayati, jins Hijaz, jins
-      Saba, jins Nahawand. A text in French may call it a genre ("Genre
-      Bayati"), one in Turkish a cesni; a Greek tetrachord is one too. It
-      is a jins and never a mode, even where it shares a maqam's name.
+      A named group of three to six neighbouring notes with a fixed pattern
+      of intervals that a mode or scale is built from, by its name: an
+      Arabic jins (plural ajnas: jins Rast, jins Bayati, jins Hijaz; in
+      French a "genre", "Genre Bayati"), a Turkish cesni, a Greek
+      tetrachord (the diatonic, chromatic and enharmonic genera), a Persian
+      dang, a medieval hexachord. It is never a mode, even where it shares
+      a maqam's name.
   musical_scale:
     parent: concept
     naming: common
@@ -278,14 +286,15 @@ relation_types:
     domain: [musical_work]
     range: [musical_mode]
     description: the mode, maqam or raga the work is in, as the text states it
-  has_jins:
+  has_scale_segment:
     kind: eternal
     domain: [musical_mode, musical_scale]
-    range: [jins]
+    range: [scale_segment]
     description: >-
-      the mode or scale is made of this jins, as the text gives it (maqam
-      Bayati of jins Bayati and jins Nahawand, maqam Rast of jins Rast);
-      on which degree it stands, in the edge's context
+      the mode or scale is made of this segment, as the text gives it
+      (maqam Bayati of jins Bayati and jins Nahawand, the major scale of two
+      diatonic tetrachords); on which degree it stands, in the edge's
+      context
   has_form:
     kind: eternal
     domain: [musical_work]
@@ -316,13 +325,13 @@ relation_types:
     transitive: true
     kind: eternal
     same_as: skos:broader
-    domain: [musical_instrument, musical_mode, jins, musical_scale, chord,
+    domain: [musical_instrument, musical_mode, scale_segment, musical_scale, chord,
              harmonic_function, chord_progression, rhythm, musical_meter,
              voice_leading, musical_form, music_genre, musical_tradition,
              tuning_system, chord_voicing, chord_tension, musical_texture,
              articulation, musical_ensemble, compositional_technique,
              playing_technique, musical_interval, musical_role]
-    range: [musical_instrument, musical_mode, jins, musical_scale, chord,
+    range: [musical_instrument, musical_mode, scale_segment, musical_scale, chord,
             harmonic_function, chord_progression, rhythm, musical_meter,
             voice_leading, musical_form, music_genre, musical_tradition,
             tuning_system, chord_voicing, chord_tension, musical_texture,
@@ -501,9 +510,14 @@ type_aliases:
   musical_piece: musical_work
   maqam: musical_mode
   makam: musical_mode
-  ajnas: jins
-  tetrachord: jins
-  pentachord: jins
+  jins: scale_segment
+  ajnas: scale_segment
+  cesni: scale_segment
+  tetrachord: scale_segment
+  trichord: scale_segment
+  pentachord: scale_segment
+  hexachord: scale_segment
+  dang: scale_segment
   raga: musical_mode
   chord_type: chord
   chord_quality: chord
@@ -544,7 +558,9 @@ relation_aliases:
   recorded_by: performed_by
   plays_instrument: plays
   instrument_of: {to: plays, reversed: true}
-  made_of_jins: has_jins
-  built_from_jins: has_jins
-  composed_of_ajnas: has_jins
+  has_jins: has_scale_segment
+  made_of_jins: has_scale_segment
+  built_from_jins: has_scale_segment
+  composed_of_ajnas: has_scale_segment
+  has_tetrachord: has_scale_segment
   active_in_genre: active_in

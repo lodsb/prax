@@ -11,7 +11,7 @@ from prax.graph import ontology
 from tests.conftest import copy_ontology
 
 EVERY_MODULE = (
-    "core9+computing2+craft2+electronics1+kitchen2+music3+research11"
+    "core9+computing2+craft2+electronics1+kitchen2+music4+research11"
     "+society2+sound2+studio6+workshop2"
 )
 # what a document with no domain set is read against: music and sound
@@ -192,7 +192,7 @@ def test_repo_modules_load(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
     )
     assert (
         ontology.current().version
-        == "core9+computing2+craft2+electronics1+kitchen2+music3+research99"
+        == "core9+computing2+craft2+electronics1+kitchen2+music4+research99"
         "+society2+sound2+studio6+workshop2"
     )
 

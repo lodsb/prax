@@ -34,7 +34,7 @@ def _item(
 def test_the_modules_compose_and_people_in_music_have_relations() -> None:
     o = ontology.current()
     music = o.for_domains(["music"])
-    assert music.version == "core9+craft2+music3"
+    assert music.version == "core9+craft2+music4"
     music.check_edge("person", "plays", "musical_instrument")
     music.check_edge("music_recording", "performed_by", "person")
     music.check_edge("person", "active_in", "music_genre")
@@ -194,20 +194,23 @@ def test_the_stamps_move_to_research_eleven(con: sqlite3.Connection) -> None:
     assert meta["parts"]["plan"]["version"] == "core9+research11"
 
 
-def test_a_maqam_is_has_jins_ajnas_and_a_jins_is_not_a_mode() -> None:
+def test_a_mode_is_built_from_scale_segments_of_any_tradition() -> None:
     music = ontology.current().for_domains(["music"])
-    music.check_edge("musical_mode", "has_jins", "jins")
-    music.check_edge("jins", "specializes", "jins")
-    music.check_edge("jins", "valid_in", "musical_tradition")
+    music.check_edge("musical_mode", "has_scale_segment", "scale_segment")
+    music.check_edge("musical_scale", "has_scale_segment", "scale_segment")
+    music.check_edge("scale_segment", "specializes", "scale_segment")
+    music.check_edge("scale_segment", "valid_in", "musical_tradition")
     assert music.canonical_type("maqam") == "musical_mode"
-    assert music.canonical_type("tetrachord") == "jins"
-    assert not music.is_a("jins", "musical_mode")
-    # a work is never made of ajnas: a maqam typed as a work is refused there
+    for word in ("jins", "cesni", "tetrachord", "dang", "hexachord"):
+        assert music.canonical_type(word) == "scale_segment"
+    assert music.canonical_relation("has_jins") == "has_scale_segment"
+    assert not music.is_a("scale_segment", "musical_mode")
+    # a work is never made of segments: a maqam typed as a work is refused
     try:
-        music.check_edge("musical_work", "has_jins", "jins")
+        music.check_edge("musical_work", "has_scale_segment", "scale_segment")
     except ValueError:
         return
-    raise AssertionError("has_jins took a musical work")
+    raise AssertionError("has_scale_segment took a musical work")
 
 
 def test_the_stamps_move_to_music_three(con: sqlite3.Connection) -> None:
@@ -224,3 +227,48 @@ def test_the_stamps_move_to_music_three(con: sqlite3.Connection) -> None:
     meta = store.get_meta(con, doc)
     assert meta["extraction"]["ontology_version"] == "core9+craft2+music3"
     assert meta["parts"]["plan"]["version"] == "core9+craft2+music3+research11+sound2"
+
+
+def test_music_four_retypes_the_ajnas_and_restates_their_edges(
+    con: sqlite3.Connection,
+) -> None:
+    doc = store.ingest_text(con, "maqam Bayati and its ajnas " * 20)["doc_id"]
+    meta = store.get_meta(con, doc)
+    meta["extraction"] = {"ontology_version": "core9+craft2+music3"}
+    store.set_meta(con, doc, meta)
+    mode = con.execute(
+        "INSERT INTO entities (name, type) VALUES ('maqam Bayati', 'musical_mode')"
+    ).lastrowid
+    jins = con.execute(
+        "INSERT INTO entities (name, type) VALUES ('jins Bayati', 'jins')"
+    ).lastrowid
+    old = con.execute(
+        "INSERT INTO edges (src, dst, rel, confidence, source_doc,"
+        " ontology_version, valid_from, evidence, producer, run)"
+        " VALUES (?, ?, 'has_jins', 'EXTRACTED', ?, 'core9+craft2+music3',"
+        " '2026-12-10T17:30:00Z', 'Bayati of jins Bayati', 'qwen', 'r1')",
+        (mode, jins, doc),
+    ).lastrowid
+    con.commit()
+    con.executescript(
+        resources.files("prax.migrations")
+        .joinpath("0079_music_scale_segments.sql")
+        .read_text(encoding="utf-8")
+    )
+    (kind,) = con.execute("SELECT type FROM entities WHERE id = ?", (jins,)).fetchone()
+    assert kind == "scale_segment"
+    ended, rel = con.execute(
+        "SELECT valid_to, rel FROM edges WHERE id = ?", (old,)
+    ).fetchone()
+    assert ended and rel == "has_jins"  # a fact is ended, never changed
+    new, src, dst, run, evidence = con.execute(
+        "SELECT id, src, dst, run, evidence FROM edges"
+        " WHERE rel = 'has_scale_segment' AND valid_to IS NULL"
+    ).fetchone()
+    assert (src, dst, run, evidence) == (mode, jins, "r1", "Bayati of jins Bayati")
+    (restated,) = con.execute(
+        "SELECT restated_as FROM edge_endings WHERE edge_id = ?", (old,)
+    ).fetchone()
+    assert restated == new
+    meta = store.get_meta(con, doc)
+    assert meta["extraction"]["ontology_version"] == "core9+craft2+music4"
