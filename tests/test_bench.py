@@ -19,6 +19,9 @@ models:
   now: {kind: openai, base_url: "http://127.0.0.1:9/v1", model: now}
   new: {kind: openai, base_url: "http://127.0.0.1:9/v1", model: new}
   paid: {kind: claude, model: claude-x}
+  priced: {kind: openai, base_url: "http://127.0.0.1:9/v1", model: p, price: [1, 2]}
+  hosted: {kind: openai, base_url: "https://api.example.org/v1", model: h,
+           api_key_env: EXAMPLE_KEY}
 steps:
   dates: {model: now}
   titles: {model: now}
@@ -105,6 +108,14 @@ def test_a_paid_model_is_asked_only_when_allowed(host: Path) -> None:
         pass
     with card.hold("paid", allow_paid=True) as spec:
         assert spec.kind == "claude"
+    # a paid model served through an OpenAI-style API, and somebody else's
+    # hosted API: both take the library's text off the host (review of
+    # 2026-12-11; only kind claude was refused)
+    for name in ("priced", "hosted"):
+        with pytest.raises(card.CardError, match="--allow-paid"), card.hold(name):
+            pass
+        with card.hold(name, allow_paid=True) as spec:
+            assert spec.name == name
 
 
 def test_dates_score_the_year_and_count_a_line_off_its_format_apart(
@@ -212,11 +223,60 @@ def test_extraction_is_compared_with_one_reader_s_edges_only(
             source_doc=d,
             producer=producer,
         )
-    assert store.stated_by_document(con, d, producer="claude-sonnet") == {
-        ("uses", "tape loop")
-    }
+    assert store.stated_by_document(con, d, producer="claude-sonnet") == [
+        ("uses", frozenset({"tape loop"}))
+    ]
     assert store.documents_read_by(con, "claude-sonnet") == [d]
     assert store.documents_read_by(con, "nobody") == []
+
+
+MFCC = "mel-frequency cepstral coefficients"
+
+
+def test_the_reference_is_met_under_any_name_of_its_target(
+    con: sqlite3.Connection,
+) -> None:
+    text = "MFCC features of tape loops.\n"
+    d = store.register(con, text.encode(), mime="text/plain", title="T")["doc_id"]
+    store.index_text(con, d, text)
+    store.link(
+        con,
+        store.Edge(
+            "T", "paper", "uses", "mel-frequency cepstral coefficients", "method"
+        ),
+        source_doc=d,
+        producer="claude-sonnet-5",
+    )
+    short = store.link(
+        con, store.Edge("T", "paper", "about", "MFCC", "method"), source_doc=d
+    )
+    full = store._entity_id(con, MFCC, "method")
+    store.merge_entities(con, store._entity_id(con, "MFCC", "method"), full)
+    assert short
+    [(rel, names)] = store.stated_by_document(con, d, producer="claude-sonnet")
+    assert rel == "uses" and {"mfcc", MFCC} <= names
+
+
+def test_a_listed_document_that_is_personal_is_left_out(
+    con: sqlite3.Connection,
+) -> None:
+    ids = []
+    for i in range(3):
+        text = f"Anna Lind wrote about tape loops, part {i}.\n"
+        d = store.register(con, text.encode(), mime="text/plain", title=f"T{i}")[
+            "doc_id"
+        ]
+        store.index_text(con, d, text)
+        store.link(
+            con,
+            store.Edge(f"T{i}", "paper", "uses", "tape loop", "method"),
+            source_doc=d,
+            producer="claude-sonnet-5",
+        )
+        ids.append(d)
+    store.set_sensitivity(con, ids[0], "personal")
+    listed = [*ids, 99_999]
+    assert store.documents_read_by(con, "claude-sonnet", among=listed) == ids[1:]
 
 
 def test_a_schematic_reading_counts_the_parts_it_names_once() -> None:

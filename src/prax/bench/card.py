@@ -53,11 +53,14 @@ def hold(
     spec = models.spec(name)
     if spec is None:
         raise CardError(f"no model {name!r} in prax.yaml")
-    if spec.kind == "claude":
+    # what costs money (``spec.paid``, the worker's and the budget's test)
+    # and somebody else's API (a key, no server prax starts): either takes
+    # the library's text off the host
+    if spec.paid or spec.server == "hosted":
         if not allow_paid:
             raise CardError(
-                f"{name} is a paid model and the bench sends the library's text:"
-                " --allow-paid says you mean it"
+                f"{name} is a paid or hosted model and the bench sends the"
+                " library's text: --allow-paid says you mean it"
             )
         yield spec
         return

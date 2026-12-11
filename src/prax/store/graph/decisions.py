@@ -341,7 +341,6 @@ def get_review(con: sqlite3.Connection, review_id: int) -> dict[str, Any] | None
 
 
 @_serialized
-@_serialized
 def retype_review(
     con: sqlite3.Connection, review_id: int, src_type: str, dst_type: str
 ) -> None:

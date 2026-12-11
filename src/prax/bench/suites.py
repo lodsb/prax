@@ -28,6 +28,7 @@ repository).
 
 from __future__ import annotations
 
+import logging
 import random
 import re
 import sqlite3
@@ -39,6 +40,8 @@ from typing import Any
 import yaml
 
 from prax import models, store
+
+log = logging.getLogger(__name__)
 
 TEXT_CHARS = 20_000  # what a first-page reading is given at most
 
@@ -197,8 +200,18 @@ def extract(con: sqlite3.Connection, spec: models.ModelSpec, o: Options) -> Scor
     reference = str(conf.get("reference") or "")
     if not reference:
         raise Skipped("extract.yaml names no reference producer")
-    ids = [int(i) for i in (conf.get("documents") or [])]
-    if not ids:
+    listed = [int(i) for i in (conf.get("documents") or [])]
+    # a listed document is taken only where it is open and the reference
+    # read it: the set is a person's, and a paid model may be asked
+    ids = store.documents_read_by(con, reference, among=listed) if listed else []
+    if listed and len(ids) < len(listed):
+        log.info(
+            "extract.yaml: %d listed documents left out (personal, retired"
+            " or not read by %s)",
+            len(listed) - len(ids),
+            reference,
+        )
+    if not listed:
         ids = _drawn(
             store.documents_read_by(con, reference),
             int(conf.get("sample") or 12),
@@ -224,7 +237,8 @@ def extract(con: sqlite3.Connection, spec: models.ModelSpec, o: Options) -> Scor
             except ValueError:
                 pass
         ref = store.stated_by_document(con, doc_id, producer=reference)
-        common = len(ref & {(t.rel, t.dst.lower()) for t in result.triples})
+        said = {(t.rel, t.dst.lower()) for t in result.triples}
+        common = sum(any((rel, n) in said for n in names) for rel, names in ref)
         m["triples"] += len(result.triples)
         m["valid"] += valid
         m["reference"] += len(ref)

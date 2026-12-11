@@ -1897,11 +1897,14 @@ A reply off the step's format is counted apart (`off format`) from a
 wrong answer. The verdict beside each other model is `better` or
 `worse` when it differs by more than 5% of the items (at least two),
 else `close`. The report and the per-item results (document ids, never
-a title) are kept in `bench/` beside prax.yaml. A paid model is asked
-only with `--allow-paid`: the bench sends it the library's text. The
-extract suite compares with one reader only: the live edges as a whole
-are mostly a local model's, and a model met its own earlier extraction
-there. The sets of the extract and ask suites are read from `--sets`
+a title) are kept in `bench/` beside prax.yaml. A paid model (one with
+a price, or `kind: claude`) and a hosted API (a key, no server prax
+starts) are asked only with `--allow-paid`: the bench sends them the
+library's text. The extract suite compares with one reader only: the
+live edges as a whole are mostly a local model's, and a model met its
+own earlier extraction there. A target counts as met under any name the
+library knows it by. Documents `extract.yaml` lists are taken only where
+they are open, live and read by the reference reader. The sets of the extract and ask suites are read from `--sets`
 (`tests/eval`); a suite whose set is missing is skipped and says so.
 
 ## 3i. Ask: questions answered from the library

@@ -485,6 +485,28 @@ def test_a_store_function_that_writes_and_commits_holds_the_lock() -> None:
     assert not bare, bare
 
 
+def test_no_store_function_carries_a_guard_twice() -> None:
+    """A function inserted between a decorator and the function it guarded
+    takes the decorator and leaves the next one bare: ``stated_by_document``
+    took ``document_edges_of``'s ``@_reading`` (review of 2026-12-11), and
+    the world dates' read lost its busy retry. The trace it leaves is the
+    same decorator twice on one function."""
+    import ast
+
+    twice = []
+    for path in sorted((SRC / "store").rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for fn in ast.walk(tree):
+            if not isinstance(fn, ast.FunctionDef):
+                continue
+            said = [ast.unparse(d) for d in fn.decorator_list]
+            if len(said) != len(set(said)):
+                twice.append(
+                    f"{path.relative_to(SRC).as_posix()}:{fn.lineno} {fn.name}"
+                )
+    assert not twice, twice
+
+
 def test_a_live_document_is_spelled_one_way() -> None:
     """``store.base.live`` is the one spelling of "not retired", and the
     WHERE of the partial index ``idx_documents_live``: a query that writes
