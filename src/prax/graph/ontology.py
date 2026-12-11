@@ -256,13 +256,39 @@ class Ontology:
     ) -> None:
         """Raise ``ValueError`` when the names say the edge is wrong though
         its types fit: a ``part_of`` the wrong way round, or one that holds
-        neither way (``part_of_suspect``). The writers call it beside
-        ``check_edge``, so a suspect takes the misfit's way to a person."""
+        neither way (``part_of_suspect``), or a ``specializes`` whose
+        target only names the source's own type (``names_own_type``). The
+        writers call it beside ``check_edge``, so a suspect takes the
+        misfit's way to a person."""
+        if rel == "specializes" and self.names_own_type(src_type, dst):
+            raise ValueError(
+                f"specializes names its own type: {dst!r} is what a"
+                f" {src_type} is, not a broader one"
+            )
         if rel != "part_of":
             return
         said = part_of_suspect(self, src, src_type, dst, dst_type)
         if said:
             raise ValueError(f"part_of {said[0]}: {said[1]}")
+
+    def names_own_type(self, type_name: str, name: str) -> bool:
+        """Whether ``name`` is only a word for ``type_name`` or one of its
+        parents: the type spelled out, or one of the lexicon's
+        ``own_words`` for it ("jins Rast specializes jins", "Dorian
+        specializes musical mode"; 10 of 117 facts on ten maqam papers,
+        2026-12-10). It says nothing the type does not, so it is no
+        broader kind. An alias is not enough: many name a narrower kind (a
+        cadence is a chord progression, a synth a device)."""
+        plain = " ".join(name.lower().replace("_", " ").split())
+        for article in ("the ", "a ", "an "):
+            plain = plain.removeprefix(article)
+        forms = {plain, plain.removesuffix("s")}
+        own = self.ancestors(type_name)
+        listed = lexicon().section("own_words") or {}
+        words = {t.replace("_", " ") for t in own}
+        for t in own:
+            words |= {str(w).lower() for w in listed.get(t) or ()}
+        return bool(forms & words)
 
     def within(self, domain: str) -> frozenset[str]:
         """The modules whose documents are also documents of ``domain``:

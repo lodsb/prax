@@ -13,4 +13,5 @@ MANIFEST = Pack(
     name="music",
     ontology=("music.yaml", "sound.yaml"),
     rules="rules.yaml",
+    lexicon="lexicon.yaml",
 )

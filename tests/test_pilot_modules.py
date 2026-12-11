@@ -213,6 +213,33 @@ def test_a_mode_is_built_from_scale_segments_of_any_tradition() -> None:
     raise AssertionError("has_scale_segment took a musical work")
 
 
+def test_a_segment_does_not_specialize_its_own_type() -> None:
+    music = ontology.current().for_domains(["music"])
+    # what a model wrote for each of d'Erlanger's ajnas (2026-12-10)
+    for said in ("jins", "Jins", "the jins", "ajnas", "scale segments", "concept"):
+        assert music.names_own_type("scale_segment", said), said
+        try:
+            music.check_names(
+                "jins Rast", "scale_segment", "specializes", said, "scale_segment"
+            )
+        except ValueError as exc:
+            assert "its own type" in str(exc)
+        else:
+            raise AssertionError(f"specializes {said!r} was taken")
+    for said in ("musical mode", "maqam", "musical modes"):
+        assert music.names_own_type("musical_mode", said), said
+    # a broader segment by name, or another type's word, is a fact
+    music.check_names(
+        "jins Hijazkar", "scale_segment", "specializes", "jins Hijaz", "scale_segment"
+    )
+    assert not music.names_own_type("scale_segment", "maqam")
+    # an alias that names a narrower kind is a broader kind a fact may name
+    assert not music.names_own_type("scale_segment", "tetrachord")
+    assert not music.names_own_type("chord_progression", "cadence")
+    assert music.names_own_type("chord_progression", "chord progression")
+    assert not music.names_own_type("musical_mode", "jins Rast")
+
+
 def test_the_stamps_move_to_music_three(con: sqlite3.Connection) -> None:
     doc = store.ingest_text(con, "a maqam paper read under music two " * 20)["doc_id"]
     meta = store.get_meta(con, doc)

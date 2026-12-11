@@ -1,0 +1,15 @@
+# The music pack's words that say what a name is. A section of the lexicon
+# like the core file's (`ontology/lexicon.yaml`); it bumps no module
+# version.
+#
+# own_words: per type, the words that are only another name for the type
+# itself in some tradition, as "jins" is scale_segment's in Arabic and
+# "maqam" musical_mode's. A `specializes` whose target is one of them, or
+# the type's own name or a parent's, says nothing the type does not
+# (`Ontology.names_own_type`): "jins Rast specializes jins", 10 of 117
+# facts on ten maqam papers (2026-12-10). Only synonyms belong here: an
+# alias that names a narrower kind (tetrachord, cadence) is a broader kind
+# a fact may name ("jins Rast specializes tetrachord").
+own_words:
+  scale_segment: [jins, ajnas, cins, cesni, çeşni, dang, scale segment]
+  musical_mode: [mode, modes, maqam, maqamat, makam, raga, ragas]
