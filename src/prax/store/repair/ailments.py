@@ -83,6 +83,7 @@ from .graph import (
     _self_edges,
     _slow_walks,
     _spacing_twins,
+    _specializes_own_type,
     _split_names,
     _stale_document_nodes,
     _stray_version_modules,
@@ -413,6 +414,17 @@ AILMENTS: tuple[Ailment, ...] = (
         ),
         fix="end them; they say nothing about the neighbourhood",
         find=_self_edges,
+        repair=_repair_edges,
+    ),
+    Ailment(
+        name="specializes-own-type",
+        what=(
+            "a thing that specializes only its own type: jins Rast"
+            ' specializes "jins", a chord "chord". Written before an'
+            " extraction refused it (2026-12-11)"
+        ),
+        fix="end them under a heal run (restore_run undoes it)",
+        find=_specializes_own_type,
         repair=_repair_edges,
     ),
     Ailment(

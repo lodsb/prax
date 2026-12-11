@@ -136,6 +136,7 @@ from .graph import (  # noqa: F401
     _replayed_refusals,
     _self_edges,
     _slow_walks,
+    _specializes_own_type,
     _split_names,
     _stray_version_modules,
     _unnamed_entities,

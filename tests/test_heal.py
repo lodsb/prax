@@ -83,6 +83,28 @@ def test_self_edges_are_what_a_merge_leaves_behind(con: sqlite3.Connection) -> N
     assert store.health(con, only=["self-edges"])["ailments"][0]["count"] == 0
 
 
+def test_a_thing_that_specializes_its_own_type_is_ended(
+    con: sqlite3.Connection,
+) -> None:
+    doc = store.ingest_text(con, "jins Rast and jins Hijaz " * 30)["doc_id"]
+    for dst in ("jins", "jins Hijaz"):
+        store.link(
+            con,
+            store.Edge(
+                "jins Rast", "scale_segment", "specializes", dst, "scale_segment"
+            ),
+            source_doc=doc,
+            producer="test",
+        )
+    found = store.health(con, only=["specializes-own-type"])["ailments"][0]
+    assert found["count"] == 1
+    done = store.heal(con, only=["specializes-own-type"])
+    assert done["specializes-own-type"]["repaired"] == 1
+    assert store.health(con, only=["specializes-own-type"])["ailments"][0]["count"] == 0
+    left = [e["dst"] for e in store.traverse(con, "jins Rast")]
+    assert left == ["jins Hijaz"]
+
+
 def test_what_is_written_after_a_retirement_is_found(
     con: sqlite3.Connection,
 ) -> None:

@@ -421,6 +421,28 @@ def _self_edges(con: sqlite3.Connection) -> list[dict[str, Any]]:
     return [dict(r) for r in rows]
 
 
+def _specializes_own_type(con: sqlite3.Connection) -> list[dict[str, Any]]:
+    """Live ``specializes`` edges whose target only names the source's own
+    type ("jins Rast specializes jins", ``Ontology.names_own_type``),
+    written before an extraction refused them (2026-12-11)."""
+    onto = ontology.current()
+    rows = con.execute(
+        """
+        SELECT g.id, a.name AS src, a.type, b.name AS dst, g.source_doc
+        FROM edges g
+        JOIN entities a ON a.id = g.src
+        JOIN entities b ON b.id = g.dst
+        WHERE g.valid_to IS NULL AND g.rel = 'specializes'
+        ORDER BY g.id
+        """
+    ).fetchall()
+    return [
+        dict(r)
+        for r in rows
+        if r["type"] in onto.types and onto.names_own_type(r["type"], r["dst"])
+    ][:CAP]
+
+
 def _doubtful_evidence(con: sqlite3.Connection) -> list[dict[str, Any]]:
     """Live edges whose quote cannot carry them (``prax.text.evidence``,
     the lexicon's ``evidence`` cues): the model's own note for a quote, a
