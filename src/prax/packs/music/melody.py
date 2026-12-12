@@ -1,0 +1,160 @@
+"""A melody as words a full-text index can search (plan item AZ 3).
+
+A reading of notation (a reader's MusicXML) becomes a line of notes: each a
+pitch in semitones, ``ps`` as music21 counts it (middle C 60, a quarter tone
+.5), or ``None`` for a rest, with its length in quarter notes. What makes two
+melodies the same tune is not their pitches but their steps: the interval
+from each note to the next, counted in quarter tones (so a Western interval
+is an even number and a maqam's neutral second an odd one), and the ratio of
+each note's span to the one before (its length and the rests after it), on a
+log scale. A tune transposed has the same steps; played twice as slow, too.
+
+``words`` turns the steps into tokens of 3 to 5 steps each, two kinds: the
+intervals alone (``mp`` and the run, ``mpu4d2s0``) and the intervals with
+their rhythm (``mr``, a letter after each interval). Indexed as text, an
+exact run of a query is a phrase of tokens and a near one (a note misread,
+which spoils the tokens that hold it and leaves the rest) still ranks by
+BM25; ``align`` orders the best few by a local alignment of the steps.
+
+Pure: no prax module, no music21. A Turkish comma (a ninth of a whole tone)
+is rounded to the nearest quarter tone here; a reader that writes cents
+needs a finer unit, and the words a version of their own (``VERSION``).
+"""
+
+from __future__ import annotations
+
+import itertools
+import math
+from collections.abc import Iterable, Sequence
+from xml.etree import ElementTree
+
+VERSION = "melody1"
+SIZES = (3, 4, 5)
+MAX_STEP = 48  # quarter tones: two octaves; a wider leap is a reading's slip
+_RHYTHM = "hijklmn"  # log2 of the ratio, -3 to 3
+
+Note = tuple[float | None, float]
+Step = tuple[int, int]
+
+_STEPS = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
+
+
+def from_musicxml(xml: str) -> list[Note]:
+    """The top line of a MusicXML score's first part: its first staff and the
+    first voice on it, a chord's highest note, tied notes as one, grace notes
+    left out. A fractional ``alter`` (-0.5, a half-flat) is kept. Divisions of
+    0 (Audiveris, 2026-12-11) keep the ones before."""
+    root = ElementTree.fromstring(xml)
+    part = root.find("part")
+    if part is None:
+        return []
+    notes: list[Note] = []
+    divisions = 1.0
+    voice: str | None = None
+    tied = False
+    for measure in part.iter("measure"):
+        for el in measure:
+            if el.tag == "attributes":
+                d = float(el.findtext("divisions") or 0)
+                if d > 0:  # Audiveris writes 0 for a whole note's measure
+                    divisions = d
+                continue
+            if el.tag != "note" or el.find("grace") is not None:
+                continue
+            if (el.findtext("staff") or "1") != "1":
+                continue
+            v = el.findtext("voice") or "1"
+            voice = voice or v
+            if v != voice:
+                continue
+            length = float(el.findtext("duration") or 0) / divisions
+            pitch = _pitch(el)
+            if el.find("chord") is not None and notes:
+                last, span = notes[-1]
+                if pitch is not None and (last is None or pitch > last):
+                    notes[-1] = (pitch, span)
+                continue
+            ties = {t.get("type") for t in el.findall("tie")}
+            if tied and "stop" in ties and notes and notes[-1][0] == pitch:
+                notes[-1] = (pitch, notes[-1][1] + length)
+            else:
+                notes.append((pitch, length))
+            tied = "start" in ties
+    return notes
+
+
+def _pitch(note: ElementTree.Element) -> float | None:
+    p = note.find("pitch")
+    if p is None:
+        return None
+    step, octave = p.findtext("step"), p.findtext("octave")
+    if step not in _STEPS or not octave:
+        return None
+    return 12 * (int(octave) + 1) + _STEPS[step] + float(p.findtext("alter") or 0)
+
+
+def steps(notes: Iterable[Note]) -> list[Step]:
+    """The interval to each note from the one before, in quarter tones, and
+    the log2 ratio of its span to the one before, rounded and clamped. A
+    note's span runs to the next note, so a rest lengthens the note before
+    it. A leap past ``MAX_STEP`` breaks the line (a misread clef, a second
+    staff): the steps on either side are kept, the leap is not."""
+    spans: list[tuple[float, float]] = []
+    for pitch, length in notes:
+        if pitch is None:
+            if spans:
+                spans[-1] = (spans[-1][0], spans[-1][1] + length)
+            continue
+        spans.append((pitch, length))
+    out: list[Step] = []
+    for (p1, d1), (p2, d2) in itertools.pairwise(spans):
+        q = round((p2 - p1) * 2)
+        if abs(q) > MAX_STEP:
+            continue
+        r = 0 if d1 <= 0 or d2 <= 0 else round(math.log2(d2 / d1))
+        out.append((q, max(-3, min(3, r))))
+    return out
+
+
+def _interval(q: int) -> str:
+    return ("u" if q > 0 else "d" if q < 0 else "s") + str(abs(q))
+
+
+def words(found: Sequence[Step], sizes: Sequence[int] = SIZES) -> list[str]:
+    """Every run of ``sizes`` steps as a token, the intervals alone and with
+    their rhythm, in order (so a run of the query is a phrase of them)."""
+    out: list[str] = []
+    for n in sizes:
+        for i in range(len(found) - n + 1):
+            run = found[i : i + n]
+            out.append("mp" + "".join(_interval(q) for q, _ in run))
+            out.append("mr" + "".join(_interval(q) + _RHYTHM[r + 3] for q, r in run))
+    return out
+
+
+def text(notes: Iterable[Note]) -> str:
+    """The line of words a figure's chunk carries for the index."""
+    return " ".join(words(steps(notes)))
+
+
+def align(query: Sequence[Step], target: Sequence[Step]) -> float:
+    """How well the query's steps occur in the target, 0 to 1: a local
+    alignment (Smith-Waterman) of the intervals, a match 2, a near interval
+    (a quarter or a half step off) 1 less a mismatch, a gap 1.5, divided by
+    what the query would score against itself. A note misread spoils two
+    neighbouring intervals, which this forgives where a token cannot."""
+    if not query or not target:
+        return 0.0
+    best = 0.0
+    prev = [0.0] * (len(target) + 1)
+    for q, rq in query:
+        row = [0.0] * (len(target) + 1)
+        for j, (t, rt) in enumerate(target, 1):
+            d = abs(q - t)
+            s = 2.0 if d == 0 else 0.5 if d <= 2 else -1.0
+            if d == 0 and rq != rt:
+                s -= 0.5
+            row[j] = max(0.0, prev[j - 1] + s, prev[j] - 1.5, row[j - 1] - 1.5)
+            best = max(best, row[j])
+        prev = row
+    return best / (2.0 * len(query))
