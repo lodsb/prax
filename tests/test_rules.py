@@ -431,3 +431,40 @@ def test_a_chain_names_two_known_relations() -> None:
     problems = ontology.lint({}, bad.relations)
     assert any("'nothing', unknown" in p for p in problems)
     assert any("a chain through itself" in p for p in problems)
+
+
+def test_the_rule_pass_derives_no_specializes_of_its_own_type(
+    con: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ "Dorian specializes maqām" made five modes specialize "maqam" by the
+    closure (2026-12-12): a premise its names refuse is none, and a
+    derivation they refuse is not written, or is ended where it was."""
+
+    def mode(a: str, b: str, bt: str = "musical_mode") -> None:
+        store.link(con, E(a, "musical_mode", "specializes", b, bt), producer="t")
+
+    mode("G dorian", "Dorian")
+    mode("Dorian", "maqām")  # its own type, with an accent
+    mode("Dorian mode", "minor scale", "musical_scale")
+    store.link(
+        con,
+        E(
+            "minor scale",
+            "musical_scale",
+            "specializes",
+            "musical mode",
+            "musical_mode",
+        ),
+        producer="t",
+    )
+    own = ontology.Ontology.names_own_type
+    monkeypatch.setattr(ontology.Ontology, "names_own_type", lambda *_: False)
+    store.derive_rules(con)
+    derived = {(a, b) for a, b, p in _live(con, "specializes") if p.startswith("rule:")}
+    assert ("G dorian", "maqām") in derived
+    assert ("Dorian mode", "musical mode") in derived
+    monkeypatch.setattr(ontology.Ontology, "names_own_type", own)
+    out = store.derive_rules(con)["rule:specializes"]
+    derived = {(a, b) for a, b, p in _live(con, "specializes") if p.startswith("rule:")}
+    assert derived == set()
+    assert (out["premises"], out["ended"], out["refused"]) == (3, 2, 1)

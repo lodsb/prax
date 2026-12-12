@@ -49,7 +49,7 @@ import yaml
 
 from prax import config
 from prax.text import evidence
-from prax.text.names import Spellings
+from prax.text.names import Spellings, normalize
 
 CORE = "core"
 # A domain filter's prefix for a module without the modules built on it
@@ -278,8 +278,10 @@ class Ontology:
         specializes musical mode"; 10 of 117 facts on ten maqam papers,
         2026-12-10). It says nothing the type does not, so it is no
         broader kind. An alias is not enough: many name a narrower kind (a
-        cadence is a chord progression, a synth a device)."""
-        plain = " ".join(name.lower().replace("_", " ").split())
+        cadence is a chord progression, a synth a device). Accents, case and
+        punctuation do not count (``text.names.normalize``): "maqām" is
+        "maqam" (2026-12-12)."""
+        plain = normalize(name.replace("_", " "), plural=False)
         for article in ("the ", "a ", "an "):
             plain = plain.removeprefix(article)
         forms = {plain, plain.removesuffix("s")}
@@ -287,7 +289,7 @@ class Ontology:
         listed = lexicon().section("own_words") or {}
         words = {t.replace("_", " ") for t in own}
         for t in own:
-            words |= {str(w).lower() for w in listed.get(t) or ()}
+            words |= {normalize(str(w), plural=False) for w in listed.get(t) or ()}
         return bool(forms & words)
 
     def within(self, domain: str) -> frozenset[str]:

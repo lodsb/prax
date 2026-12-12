@@ -14,9 +14,10 @@ from (stage U). A pass derives everything again and compares: a new
 derivation is linked, one that still follows is kept (its premises
 renewed), one that no longer follows is ended; nothing is deleted, and
 retiring a run takes all of it back. ``RULE_CAP`` derivations a relation
-at most, chains of ``RULE_DEPTH`` steps at most. A ``part_of`` whose names
-say it runs the wrong way round (``ontology.part_of_suspect``) is no
-premise: a closure carries one backwards fact into every chain through it.
+at most, chains of ``RULE_DEPTH`` steps at most. An edge whose names say it
+is wrong (``Ontology.check_names``: a ``part_of`` the wrong way round, a
+``specializes`` that only names its own type) is no premise and no
+derivation: a closure carries one such fact into every chain through it.
 
 A chain (``attended``: a person a picture depicts was at the event it was
 recorded at, plan item AT step 6) may also stand on two premises of one
@@ -273,6 +274,28 @@ def _names(con: sqlite3.Connection, ids: set[int]) -> dict[int, tuple[str, str]]
     return out
 
 
+def _sound(
+    onto: ontology.Ontology,
+    rel: str,
+    a: int,
+    b: int,
+    names: dict[int, tuple[str, str]],
+) -> bool:
+    """Whether the names of ``a rel b`` let it stand (``check_names``): a
+    ``part_of`` they say runs the wrong way, or a ``specializes`` that only
+    names its own type, is no premise and no derivation. A closure would
+    otherwise carry one into every chain through it ("Dorian specializes
+    maqām" made five modes specialize "maqam", 2026-12-12)."""
+    if a not in names or b not in names:
+        return True
+    (sa, ta), (sb, tb) = names[a], names[b]
+    try:
+        onto.check_names(sa, ta, rel, sb, tb)
+    except ValueError:
+        return False
+    return True
+
+
 @_reading
 def _fact_lines(con: sqlite3.Connection, ids: list[int]) -> dict[int, str]:
     """``A rel B`` for each premise, for a derived edge's evidence."""
@@ -388,9 +411,8 @@ def derive_rules(
             premises = first + second
         else:
             premises = _premises(con, read)
-            if read == "part_of":
-                doubted = {int(x["edge_id"]) for x in part_of_suspects(con)}
-                premises = [p for p in premises if p[0] not in doubted]
+            names = _names(con, {x for p in premises for x in (p[1], p[2])})
+            premises = [p for p in premises if _sound(onto, read, p[1], p[2], names)]
             plan, sources = _by_document(
                 premises,
                 closure if kind == "transitive" else converse,
@@ -400,6 +422,11 @@ def derive_rules(
             # what the relation written states already is not derived
             stated = {(p[1], p[2]) for p in _premises(con, writes)}
             plan = {k: v for k, v in plan.items() if k not in stated}
+        # a derivation its names refuse is not one: a held one is ended
+        names = _names(con, {x for k in plan for x in k})
+        unsound = [k for k in plan if not _sound(onto, writes, k[0], k[1], names)]
+        for k in unsound:
+            del plan[k]
         edges = [(p[0], p[1], p[2], p[3]) for p in premises]
         run = f"rule:{writes}" if kind != "inverse" else f"rule:{writes}<-{read}"
         held = _rule_edges(con, run)
@@ -446,7 +473,7 @@ def derive_rules(
             "added": added,
             "kept": len(kept),
             "ended": len(gone),
-            "refused": refused,
+            "refused": refused + len(unsound),
             "capped": int(len(plan) >= cap),
         }
         say(f"{run}: {report[run]}")

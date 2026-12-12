@@ -247,7 +247,8 @@ revisit threshold, under "Decision thresholds" below.
    it bumps a version, and `ontology.lint` refuses a contradiction at
    load. The rule pass (`store.derive_rules`) writes INFERRED edges with
    their premises (`edge_premises`) in the nightly `prax maintain`, and
-   stands on no `part_of` its names doubt (stage AN). A chain may stand on
+   stands on and derives no fact its names doubt (`Ontology.check_names`: a
+   backwards `part_of`, a `specializes` of its own type; stage AN). A chain may stand on
    two premises of one document of any sensitivity, and its fact is then
    sourced to that document, so the wall hides it with the document. Two facts of a
    functional relation that cannot both hold are kept beside the edges
