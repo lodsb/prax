@@ -312,6 +312,43 @@ def _adopt_chunks(
     return len(moved)
 
 
+_Row = tuple[str, str, str, str, str | None]
+
+
+def _carry_marks(con: sqlite3.Connection, doc_id: int, rows: list[_Row]) -> list[_Row]:
+    """The new rows with the packs' marks of the old chunks put back
+    (``set_chunk_marks``). A mark goes to a new chunk of its kind whose
+    ``data`` holds a value its ``sha`` was made of: the same figure's ref,
+    the same formula's LaTeX, whatever else changed around it."""
+    keys = packs.chunk_mark_keys()
+    held: dict[str, dict[str, dict[str, Any]]] = {}  # kind -> sha -> {key: mark}
+    for r in con.execute(
+        "SELECT kind, data FROM chunks WHERE doc_id = ? AND instr(data, ?)",
+        (doc_id, '"sha"'),
+    ):
+        data = json.loads(r["data"])
+        for k in keys:
+            m = data.get(k) if isinstance(data, dict) else None
+            if isinstance(m, dict) and m.get("sha"):
+                held.setdefault(r["kind"], {}).setdefault(str(m["sha"]), {})[k] = m
+    if not held:
+        return rows
+    out = []
+    for row in rows:
+        by_sha = held.get(row[1])
+        if by_sha and row[4]:
+            data = json.loads(row[4])
+            got = {}
+            for v in data.values():
+                if isinstance(v, str):
+                    sha = hashlib.sha256(v.encode("utf-8")).hexdigest()
+                    got.update(by_sha.get(sha) or {})
+            if got:
+                row = (*row[:4], json.dumps({**data, **got}))
+        out.append(row)
+    return out
+
+
 def _write_chunks(con: sqlite3.Connection, doc_id: int, text: str) -> int:
     """Replace a document's chunks with structure-aware ones (prax.text.chunking).
 
@@ -320,8 +357,9 @@ def _write_chunks(con: sqlite3.Connection, doc_id: int, text: str) -> int:
     or fixes a page re-embeds the chunks that changed, not the document.
     The others are deleted — their embedding rows cascade away; the index
     keeps stale keys that queries filter out and ``compact_vectors()``
-    removes — and the new ones inserted."""
-    rows = chunking.rows(chunking.chunk(text))
+    removes — and the new ones inserted. A pack's marks go with what they
+    were made of (``_carry_marks``)."""
+    rows = _carry_marks(con, doc_id, chunking.rows(chunking.chunk(text)))
     old: dict[str, int] = {}
     for r in con.execute("SELECT id, text FROM chunks WHERE doc_id = ?", (doc_id,)):
         old.setdefault(r["text"], r["id"])

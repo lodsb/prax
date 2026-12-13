@@ -263,6 +263,49 @@ def test_a_re_read_keeps_the_unchanged_chunks_and_their_vectors(
     assert [c["chunk_id"] for c in store.list_chunks(con, doc_id)] == ids
 
 
+def test_a_pack_s_mark_outlives_a_re_read(con: sqlite3.Connection) -> None:
+    """A pack's mark on a chunk (``store.set_chunk_marks``: a formula's
+    check, a figure's notation) stays through a rechunk and a re-read, on
+    the chunk whose ``data`` still holds what the mark's ``sha`` was made
+    of, even where the chunk around it changed. A notation reading is 15 s
+    of CPU a figure; a rechunk wiped every one."""
+    import hashlib
+
+    ref = "cd" * 32
+    text = DOC.replace(
+        "## 1.1 Data", f"![A score on a staff](figure:{ref})\n\n## 1.1 Data", 1
+    )
+    doc_id = store.ingest_text(con, text, title="marked")["doc_id"]
+    (fig,) = [
+        c for c in store.list_chunks(con, doc_id) if (c["data"] or {}).get("ref") == ref
+    ]
+    mark = {"v": 1, "sha": hashlib.sha256(ref.encode()).hexdigest(), "notes": 3}
+    kept = store.set_chunk_marks(
+        con,
+        [{"chunk_id": fig["chunk_id"], "mark": mark}],
+        kind="figure",
+        key="notation",
+        field="ref",
+    )
+    assert kept == 1
+
+    def marks() -> list[object]:
+        return [
+            c["data"].get("notation")
+            for c in store.list_chunks(con, doc_id)
+            if (c["data"] or {}).get("ref") in (ref, "ef" * 32)
+        ]
+
+    store.rechunk(con, doc_id)
+    assert marks() == [mark]
+    # a new caption: a new chunk, the same picture
+    store.index_text(con, doc_id, text.replace("A score on", "Score, on"))
+    assert marks() == [mark]
+    # another picture: the mark was not made of it
+    store.index_text(con, doc_id, text.replace(ref, "ef" * 32))
+    assert marks() == [None]
+
+
 def test_a_display_equation_is_a_chunk_of_its_own() -> None:
     """A parser that reads mathematics writes a display equation as its own
     line; it becomes a formula chunk with the LaTeX and the number the prose

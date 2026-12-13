@@ -153,10 +153,19 @@ a kind whose `data.<key>` is missing or of another version, and posts
 its marks to `store.set_chunk_marks`. Each mark may carry the `sha` of
 the `data.<field>` it was made of; a chunk whose field changed since is
 skipped. Both refuse a key no pack declares in `chunk_marks`, so a pack
-cannot write over the core's own keys. `store.equations_near` returns
-the declared marks of each equation, and the answer's bundle prints what
-the pack's note function makes of them. The maths pack's `equations`
-step is the one user: `data.check` of a formula, made of `data.latex`.
+cannot write over the core's own keys. `chunks_to_mark(words=)` hands out
+only the chunks whose text matches one of those phrases, through the
+full-text index. A re-read or a rechunk keeps a mark that carries its
+`sha`. It puts the mark on the new chunk of the same kind whose `data`
+still holds the value the `sha` was made of (`_carry_marks` in
+`store.documents.text`). `store.equations_near` returns the declared
+marks of each equation, and the answer's bundle prints what the pack's
+note function makes of them. The users:
+- the maths pack's `equations` step: `data.check` of a formula, made of
+  `data.latex`;
+- the music pack's `notation` step: `data.notation` of a figure, made of
+  `data.ref`, for the figures whose text matches the lexicon's
+  `notation_words`.
 
 A pack's tests live beside it, in `src/prax/packs/<pack>/tests/`. Bare
 `pytest` collects them, the shared fixtures reach them from the
