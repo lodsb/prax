@@ -132,6 +132,7 @@ MANIFEST = Pack(
     answer_prompt="...",  # the words about the tools' results
     # what it keeps on a chunk's data, and the note a nearby equation gets
     chunk_marks={"check": "prax.packs.maths.formulas:nearby_note"},
+    mark_fields={"check": "latex"},  # the key of data each mark is made of
     extra=None,  # the pyproject extra it needs, if any
     settings="maths",  # its section in prax.yaml
 )
@@ -153,12 +154,14 @@ a kind whose `data.<key>` is missing or of another version, and posts
 its marks to `store.set_chunk_marks`. Each mark may carry the `sha` of
 the `data.<field>` it was made of; a chunk whose field changed since is
 skipped. Both refuse a key no pack declares in `chunk_marks`, so a pack
-cannot write over the core's own keys. `chunks_to_mark(words=)` hands out
+cannot write over the core's own keys, and a `field` other than the one
+its `mark_fields` names. `chunks_to_mark(words=)` hands out
 only the chunks whose text matches one of those phrases, through the
 full-text index. A re-read or a rechunk keeps a mark that carries its
-`sha`. It puts the mark on the new chunk of the same kind whose `data`
-still holds the value the `sha` was made of (`_carry_marks` in
-`store.documents.text`). `store.equations_near` returns the declared
+`sha`. It puts the mark on the new chunk of the same kind whose
+`data.<field>` (`mark_fields`) still holds the value the `sha` was made
+of (`_carry_marks` in `store.documents.text`). An equal value under
+another key carries nothing. `store.equations_near` returns the declared
 marks of each equation, and the answer's bundle prints what the pack's
 note function makes of them. The users:
 - the maths pack's `equations` step: `data.check` of a formula, made of

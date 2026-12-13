@@ -1314,14 +1314,17 @@ with the MCP tool `melody`, or the door's `GET /melody`:
     GET /melody?intervals=4,3,3         # up a tone, then two 3/4 tones
 
 Each hit is a figure and its document, with a `score` from 0 to 1. The
-score says how much of the query's line occurs in the figure.
+score says how much of the query's line occurs in the figure. A query is
+64 steps at most (`tunes.MAX_QUERY`): a figure asks with its opening, and
+a longer run of intervals is refused.
 
 - **Where it is kept.** In the `melodies` table, by the picture's ref,
   with its own full-text index (`melodies_fts`, migration 80). A plain
   search never meets the words.
 - **Filled when.** The notation step indexes each batch it files. The
   `melodies` pass of `prax maintain` indexes the readings filed before,
-  and all of them again after a change of `melody.VERSION`.
+  and all of them again after a change of `melody.VERSION`. It also
+  forgets the melodies no figure holds a reading of any more.
 - **Quarter tones.** No reader writes them yet, so a maqam's figure is
   indexed in its Western rounding.
 

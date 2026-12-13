@@ -318,31 +318,39 @@ _Row = tuple[str, str, str, str, str | None]
 def _carry_marks(con: sqlite3.Connection, doc_id: int, rows: list[_Row]) -> list[_Row]:
     """The new rows with the packs' marks of the old chunks put back
     (``set_chunk_marks``). A mark goes to a new chunk of its kind whose
-    ``data`` holds a value its ``sha`` was made of: the same figure's ref,
-    the same formula's LaTeX, whatever else changed around it."""
-    keys = packs.chunk_mark_keys()
-    held: dict[str, dict[str, dict[str, Any]]] = {}  # kind -> sha -> {key: mark}
+    ``data`` holds, under the key its pack says the mark is made of
+    (``Pack.mark_fields``), the value its ``sha`` was made of: the same
+    figure's ref, the same formula's LaTeX, whatever else changed around
+    it. Any other value that happens to be equal (a tag that reads like
+    another formula's LaTeX) carries nothing (the review of 2026-12-13)."""
+    made_of = {
+        k: f for k in packs.chunk_mark_keys() if (f := packs.chunk_mark_field(k))
+    }
+    # (kind, key) -> sha -> the mark
+    held: dict[tuple[str, str], dict[str, dict[str, Any]]] = {}
     for r in con.execute(
         "SELECT kind, data FROM chunks WHERE doc_id = ? AND instr(data, ?)",
         (doc_id, '"sha"'),
     ):
         data = json.loads(r["data"])
-        for k in keys:
+        for k in made_of:
             m = data.get(k) if isinstance(data, dict) else None
             if isinstance(m, dict) and m.get("sha"):
-                held.setdefault(r["kind"], {}).setdefault(str(m["sha"]), {})[k] = m
+                held.setdefault((r["kind"], k), {})[str(m["sha"])] = m
     if not held:
         return rows
     out = []
     for row in rows:
-        by_sha = held.get(row[1])
-        if by_sha and row[4]:
+        if row[4]:
             data = json.loads(row[4])
             got = {}
-            for v in data.values():
-                if isinstance(v, str):
-                    sha = hashlib.sha256(v.encode("utf-8")).hexdigest()
-                    got.update(by_sha.get(sha) or {})
+            for k, f in made_of.items():
+                by_sha = held.get((row[1], k))
+                v = data.get(f) if isinstance(data, dict) else None
+                if by_sha and isinstance(v, str):
+                    m = by_sha.get(hashlib.sha256(v.encode("utf-8")).hexdigest())
+                    if m is not None:
+                        got[k] = m
             if got:
                 row = (*row[:4], json.dumps({**data, **got}))
         out.append(row)
@@ -512,6 +520,9 @@ def set_chunk_marks(
     Returns how many were kept."""
     if key not in packs.chunk_mark_keys():
         raise ValueError(f"no pack marks chunks under {key!r}")
+    made_of = packs.chunk_mark_field(key)
+    if field != made_of:
+        raise ValueError(f"a mark under {key!r} is made of data.{made_of}, not {field}")
     n = 0
     for m in marks:
         row = con.execute(

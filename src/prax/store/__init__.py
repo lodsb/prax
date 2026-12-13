@@ -775,6 +775,7 @@ from .retrieval import (  # noqa: F401
     pending_document_embeddings,
     pending_embeddings,
     phrase_languages,
+    prune_melodies,
     published_dates,
     reconcile_face_vectors,
     reconcile_unsaved,

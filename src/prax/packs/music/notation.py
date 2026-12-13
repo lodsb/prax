@@ -195,6 +195,22 @@ def agreement(first: str, second: str | None) -> float | None:
     return round(difflib.SequenceMatcher(None, a, b).ratio(), 2)
 
 
+def _read_kept(item: dict[str, Any], data: bytes) -> dict[str, Any]:
+    """``read_one``, or a failed mark naming the fault: one figure's fault
+    lost the batch's other readings, minutes of CPU (the review of
+    2026-12-13). A failed mark is not handed out again until ``VERSION``
+    moves."""
+    try:
+        return read_one(item, data)
+    except Exception as e:  # noqa: BLE001 - said on the figure, the rest kept
+        return {
+            "v": VERSION,
+            "sha": ref_sha(str(item["ref"])),
+            "reader": READER,
+            "failed": f"the reading failed: {type(e).__name__}: {e}"[:200],
+        }
+
+
 def read_one(item: dict[str, Any], data: bytes) -> dict[str, Any]:
     """One figure's mark, the MusicXML in it as text (the door files it)."""
     mark: dict[str, Any] = {
@@ -305,7 +321,7 @@ class Notation(Step):
             fetched.append((it, data))
         # each reading is child processes in a directory of its own
         with ThreadPoolExecutor(at_once()) as pool:
-            marks = list(pool.map(lambda f: read_one(*f), fetched))
+            marks = list(pool.map(lambda f: _read_kept(*f), fetched))
         results += [
             {"chunk_id": it["chunk_id"], "mark": m}
             for (it, _), m in zip(fetched, marks, strict=True)

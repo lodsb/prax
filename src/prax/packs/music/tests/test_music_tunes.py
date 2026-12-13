@@ -41,8 +41,9 @@ FIFTH = _xml(
 OTHER = _xml([(s, 4, 1) for s in ("C", "G", "E", "C", "A", "F")])
 
 
-def _figure(con: sqlite3.Connection, title: str, caption: str, xml: str) -> int:
-    """A document with one figure read into ``xml``; the figure's chunk id."""
+def _figure(con: sqlite3.Connection, title: str, caption: str, xml: str | None) -> int:
+    """A document with one figure read into ``xml`` (None: a failed
+    reading); the figure's chunk id."""
     ref = hashlib.sha256(title.encode()).hexdigest()
     text = (
         f"# {title}\n\nA page about the tune. " * 5
@@ -52,21 +53,24 @@ def _figure(con: sqlite3.Connection, title: str, caption: str, xml: str) -> int:
     (fig,) = [
         c for c in store.list_chunks(con, doc) if (c["data"] or {}).get("ref") == ref
     ]
-    mark = {
-        "v": 1,
-        "sha": hashlib.sha256(ref.encode()).hexdigest(),
-        "reader": "homr",
-        "xml": store.archive_blob(xml.encode()),
-        "notes": 6,
-    }
+    _read(con, int(fig["chunk_id"]), ref, xml)
+    return int(fig["chunk_id"])
+
+
+def _read(con: sqlite3.Connection, chunk: int, ref: str, xml: str | None) -> None:
+    """The figure's notation mark: read into ``xml``, or failed."""
+    mark: dict[str, object] = {"v": 1, "sha": hashlib.sha256(ref.encode()).hexdigest()}
+    if xml is None:
+        mark["failed"] = "no staff"
+    else:
+        mark |= {"reader": "homr", "xml": store.archive_blob(xml.encode()), "notes": 6}
     store.set_chunk_marks(
         con,
-        [{"chunk_id": fig["chunk_id"], "mark": mark}],
+        [{"chunk_id": chunk, "mark": mark}],
         kind="figure",
         key="notation",
         field="ref",
     )
-    return int(fig["chunk_id"])
 
 
 @pytest.fixture()
@@ -84,7 +88,13 @@ def _library(con: sqlite3.Connection) -> dict[str, int]:
         "fifth": _figure(con, "Other book", "The tune a fifth up", FIFTH),
         "other": _figure(con, "Third book", "Another tune", OTHER),
     }
-    assert tunes.backfill(con) == {"due": 3, "indexed": 3, "no_line": 0, "missing": 0}
+    assert tunes.backfill(con) == {
+        "due": 3,
+        "indexed": 3,
+        "no_line": 0,
+        "missing": 0,
+        "pruned": 0,
+    }
     return got
 
 
@@ -125,7 +135,13 @@ def test_the_index_is_kept_by_the_picture_and_filled_once(
     assert tunes.backfill(con)["due"] == 0  # nothing left to index
     # a reading too short for a melody is looked at once, not at every pass
     short = _figure(con, "Short book", "Two notes", _xml([("C", 4, 1), ("D", 4, 1)]))
-    assert tunes.backfill(con) == {"due": 1, "indexed": 0, "no_line": 1, "missing": 0}
+    assert tunes.backfill(con) == {
+        "due": 1,
+        "indexed": 0,
+        "no_line": 1,
+        "missing": 0,
+        "pruned": 0,
+    }
     assert tunes.backfill(con)["due"] == 0
     with pytest.raises(ValueError, match="no melody"):
         tunes.search(con, figure=short)
@@ -163,3 +179,58 @@ def test_a_hidden_figure_is_not_found(client: TestClient) -> None:
     assert got.status_code == 404
     got = client.get("/melody", params={"intervals": "4,4"}, headers=me)
     assert got.status_code == 400
+
+
+def test_a_query_is_held_to_its_opening(con: sqlite3.Connection) -> None:
+    """A figure asks with its first ``MAX_QUERY`` steps, and a longer run
+    of intervals is refused: 5,000 took 12 s on a reader's route."""
+    figs = _library(con)
+    run = [("C", 4, 1), ("E", 4, 1)] * (tunes.MAX_QUERY // 2 + 4)
+    long = _figure(con, "Long book", "A long line", _xml(run))
+    tunes.backfill(con)
+    assert tunes.search(con, figure=long)["steps"] == tunes.MAX_QUERY
+    assert tunes.search(con, figure=figs["tune"])["steps"] == 5
+    many = ",".join(["4"] * (tunes.MAX_QUERY + 1))
+    with pytest.raises(ValueError, match="at most"):
+        tunes.search(con, intervals=many)
+
+
+def test_a_reading_gone_from_its_figure_is_forgotten(
+    con: sqlite3.Connection,
+) -> None:
+    figs = _library(con)
+    fig = store.get_chunk(con, figs["other"])
+    assert fig is not None
+    _read(con, figs["other"], fig["data"]["ref"], None)  # re-read: no staff
+    assert tunes.backfill(con)["pruned"] == 1
+    assert store.melody_of_figure(con, figs["other"])["steps"] is None  # type: ignore[index]
+    assert tunes.backfill(con)["pruned"] == 0
+
+
+def test_a_hidden_melody_takes_no_place_of_a_seen_one(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The index's best candidate is a hidden figure's, and the one the
+    viewer may see is still found with room for one candidate only."""
+    con = client.app.state.con
+    figs = _library(con)
+    # its line is the query alone, so BM25 puts it before the longer ones
+    hid = _figure(
+        con, "Hidden book", "The run", _xml([(s, 4, 1) for s in ("C", "D", "E", "F")])
+    )
+    tunes.backfill(con)
+    admin = {"Authorization": f"Bearer {ADMIN}"}
+    for fig in (hid, figs["tune"]):
+        doc = store.get_chunk(con, fig)["doc_id"]  # type: ignore[index]
+        got = client.put(
+            f"/doc/{doc}/sensitivity", json={"state": "personal"}, headers=admin
+        )
+        assert got.status_code == 200
+    secret = client.post("/tokens", json={"name": "r"}, headers=admin).json()["secret"]
+    me = {"Authorization": f"Bearer {secret}"}
+    monkeypatch.setattr(tunes, "CANDIDATES", 1)
+    q = {"intervals": "4,4,2"}
+    seen = client.get("/melody", params=q, headers=admin).json()
+    assert [h["figure"] for h in seen["hits"]] == [hid]
+    seen = client.get("/melody", params=q, headers=me).json()
+    assert [h["figure"] for h in seen["hits"]] == [figs["fifth"]]

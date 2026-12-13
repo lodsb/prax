@@ -85,7 +85,7 @@ work. The UI polls exactly this.
 | `POST /link` | one edge, with its evidence and your name as producer. Either end may be `doc:N`, a library document, which brings its own name and type (`supersedes`, `invalidates`, `links_to` between two documents); `evidence` is a quote, and a chunk id in its place is refused. `world_from`/`world_to` (a date, or `unknown` for an end nobody dates) say when the fact holds in the world. An edge is never changed or deleted afterwards: a correction ends it and links anew |
 | `GET /documents?tag=&domain=&doctype=&published_since=&published_before=` | the library filtered, newest first |
 | `POST /maths {op, a, b, notation, args}` | one operation of the maths pack's calculator; a 404 on a host whose `packs:` does not name `maths` |
-| `GET /melody?figure=&intervals=&limit=` | the figures of notation whose tune holds a figure's (`figure`, a chunk id) or a run of intervals in quarter tones (`4,3,3`), best first with a `score` from 0 to 1; only figures the music pack's `notation` step has read |
+| `GET /melody?figure=&intervals=&limit=` | the figures of notation whose tune holds a figure's (`figure`, a chunk id) or a run of intervals in quarter tones (`4,3,3`; 64 at most), best first with a `score` from 0 to 1; only figures the music pack's `notation` step has read |
 | `GET /stats`, `GET /jobs`, `GET /changes` | what the store holds, what is running, whether anything moved |
 
 Responses are small on purpose: snippets and ids, never whole

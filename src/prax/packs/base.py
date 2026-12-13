@@ -46,6 +46,10 @@ class Pack:
     # "module:function" that says it beside a nearby equation in an
     # answer's bundle, or "" for none (the maths pack's ``check``)
     chunk_marks: dict[str, str] = field(default_factory=dict)
+    # each mark's key -> the key of the chunk's ``data`` its ``sha`` is made
+    # of (a figure's ``ref``, a formula's ``latex``): what says a mark still
+    # belongs to a chunk, and to the new one after a rechunk
+    mark_fields: dict[str, str] = field(default_factory=dict)
     extra: str | None = None  # the pyproject extra it needs
     settings: str | None = None  # its section in prax.yaml
     # the keys that section may hold (``config.KEYS``); any other is refused

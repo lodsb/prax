@@ -103,6 +103,15 @@ def chunk_mark_keys() -> tuple[str, ...]:
     return tuple(k for p in PACKS for k in p.chunk_marks)
 
 
+def chunk_mark_field(key: str) -> str | None:
+    """The key of a chunk's ``data`` that a mark under ``key`` is made of
+    (``Pack.mark_fields``), or None for a key no pack declares."""
+    for p in PACKS:
+        if key in p.mark_fields:
+            return p.mark_fields[key]
+    return None
+
+
 def setting_sections() -> tuple[str, ...]:
     return tuple(p.settings for p in PACKS if p.settings)
 

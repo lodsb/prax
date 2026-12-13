@@ -18,6 +18,7 @@ MANIFEST = Pack(
     # a figure of notation read into MusicXML (plan item AZ 2): homr, with
     # Audiveris's agreement as its confidence, on a host that names the pack
     chunk_marks={"notation": ""},
+    mark_fields={"notation": "ref"},
     steps={"notation": "prax.packs.music.notation"},
     watched=("notation",),
     settings="music",

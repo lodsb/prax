@@ -25,6 +25,11 @@ from . import melody
 CANDIDATES = 50  # melodies the index hands to the alignment
 CAPTION = 120  # characters of a figure's caption in a hit
 MIN_STEPS = min(melody.SIZES)  # a query or a melody shorter has no word
+# a query's steps at most: a figure's opening, as an incipit is; a run of
+# intervals longer is refused. 64 steps align with the longest melody read
+# (632 steps, 2026-12-13) in 10 ms, the 50 candidates in half a second;
+# 5,000 intervals took 12 s on a reader's route (the review of 12-13)
+MAX_QUERY = 64
 
 
 def entry(ref: str, digest: str, xml: str) -> dict[str, Any]:
@@ -56,8 +61,10 @@ def index(con: sqlite3.Connection, readings: list[tuple[str, str, str]]) -> int:
 
 
 def backfill(con: sqlite3.Connection) -> dict[str, int]:
-    """Index every reading the store holds whose ref has no melody at this
+    """Forget the melodies no figure holds a reading of any more, and index
+    every reading the store holds whose ref has no melody at this
     ``melody.VERSION``."""
+    pruned = store.prune_melodies(con)
     due = store.melodies_unindexed(con, melody.VERSION)
     readings = []
     missing = 0
@@ -74,6 +81,7 @@ def backfill(con: sqlite3.Connection) -> dict[str, int]:
         "indexed": kept,
         "no_line": len(readings) - kept,
         "missing": missing,
+        "pruned": pruned,
     }
 
 
@@ -85,8 +93,9 @@ def search(
     limit: int = 10,
 ) -> dict[str, Any]:
     """The figures whose melody holds the query's, best first: ``figure``
-    (a figure chunk with a melody; itself left out) or ``intervals``
-    (quarter tones, ``melody.parse_intervals``). Each hit is one picture,
+    (a figure chunk with a melody, its first ``MAX_QUERY`` steps; itself
+    left out) or ``intervals`` (quarter tones, ``melody.parse_intervals``,
+    ``MAX_QUERY`` at most). Each hit is one picture,
     with every live figure that shows it: ``{figure, doc, ref, score,
     caption, also}``, ``also`` the other ``[chunk, doc]`` pairs."""
     if (figure is None) == (intervals is None):
@@ -99,9 +108,12 @@ def search(
         if not own["steps"]:
             raise ValueError(f"figure {figure} has no melody read")
         query, rhythm, skip = melody.decode(own["steps"]), True, own["ref"]
+        query = query[:MAX_QUERY]
         words = melody.words(query)
     else:
         query, rhythm = melody.parse_intervals(intervals or ""), False
+        if len(query) > MAX_QUERY:
+            raise ValueError(f"a melody of {MAX_QUERY} intervals at most")
         words = [w for w in melody.words(query) if w.startswith("mp")]
     if len(query) < MIN_STEPS:
         raise ValueError(f"a melody needs {MIN_STEPS} intervals or more")

@@ -595,6 +595,9 @@ def chunks_to_mark(
     over 161,739 figures, where a LIKE scan took 10 s)."""
     if key not in packs.chunk_mark_keys():
         raise ValueError(f"no pack marks chunks under {key!r}")
+    made_of = packs.chunk_mark_field(key)
+    if field != made_of:
+        raise ValueError(f"a mark under {key!r} is made of data.{made_of}, not {field}")
     # leased chunks left out; "NOT IN (NULL)" would leave out everything
     gaps = f" AND id NOT IN ({','.join('?' * len(skip))})" if skip else ""
     phrases = [" ".join(w.replace('"', " ").split()) for w in words]

@@ -15,12 +15,24 @@ from ..base import (
     _reading,
     _scrubbed,
     _serialized,
+    hidden_documents,
     live,
 )
 
 # a melody word as melody.words writes it: m, p or r, then letters and digits
 _WORD = re.compile(r"m[pr][a-z0-9]+")
 _REF = re.compile(r"[0-9a-f]{16,64}")  # a figure's ref: a digest, one token
+# refs looked at for one search at most, a multiple of its limit: a ref no
+# live figure the viewer may see shows takes no place, and the scan for
+# the ones that do is bounded (the review of 2026-12-13)
+SCAN = 10
+
+# the figure chunks that hold a reading of notation, as SQL
+_READ = (
+    "SELECT json_extract(data, '$.ref') FROM chunks WHERE kind = 'figure'"
+    " AND instr(data, '\"notation\"')"
+    " AND json_extract(data, '$.notation.xml') IS NOT NULL"
+)
 
 
 @_serialized
@@ -37,6 +49,18 @@ def set_melodies(con: sqlite3.Connection, rows: list[dict[str, Any]]) -> int:
     )
     con.commit()
     return len(rows)
+
+
+@_serialized
+def prune_melodies(con: sqlite3.Connection) -> int:
+    """Forget the melodies no figure holds a reading of any more (its
+    document gone, its picture re-read as another); how many."""
+    gone = con.execute(
+        f"DELETE FROM melodies WHERE ref NOT IN ({_READ}"
+        " AND json_extract(data, '$.ref') IS NOT NULL)"
+    ).rowcount
+    con.commit()
+    return int(gone)
 
 
 @_reading
@@ -85,36 +109,48 @@ def melody_candidates(
     skip_ref: str | None = None,
 ) -> list[dict[str, Any]]:
     """The melodies whose words best match any of ``words`` (BM25), up to
-    ``limit`` refs, each in every live figure chunk that shows it:
-    ``{ref, steps, rank, chunk_id, doc_id, caption}``, best first. A word
-    melody.words would not write is refused, and the match expression is
-    built here (CLAUDE.md, "Retrieval design")."""
+    ``limit`` refs, each in every live figure chunk the viewer may see that
+    shows it: ``{ref, steps, rank, chunk_id, doc_id, caption}``, best
+    first. A ref no such chunk shows is passed over before the limit, at
+    most ``SCAN`` times it looked at. A word melody.words would not write
+    is refused, and the match expression is built here (CLAUDE.md,
+    "Retrieval design")."""
     if not words:
         return []
     bad = [w for w in words if not _WORD.fullmatch(w)]
     if bad:
         raise ValueError(f"not a melody word: {bad[0]!r}")
     expr = " OR ".join(f'"{w}"' for w in dict.fromkeys(words))
+    hidden = hidden_documents(con)
     found = con.execute(
         "SELECT m.ref, m.steps FROM melodies_fts f JOIN melodies m ON m.id = f.rowid"
-        " WHERE melodies_fts MATCH ? AND m.ref IS NOT ? ORDER BY bm25(melodies_fts)"
-        " LIMIT ?",
-        (expr, skip_ref, limit),
+        " WHERE melodies_fts MATCH ? AND m.ref IS NOT ? AND m.steps != ''"
+        " ORDER BY bm25(melodies_fts) LIMIT ?",
+        (expr, skip_ref, limit * SCAN),
     ).fetchall()
     out: list[dict[str, Any]] = []
-    for rank, (ref, steps) in enumerate(found):
+    rank = 0
+    for ref, steps in found:
+        if rank >= limit:
+            break
         if not _REF.fullmatch(str(ref)):
             continue
         # the chunk's text holds `figure:<ref>`, one token of the chunk index
-        for c in con.execute(
-            "SELECT c.id, c.doc_id, json_extract(c.data, '$.caption') FROM chunks c"
-            " JOIN documents d ON d.id = c.doc_id"
-            " WHERE c.id IN (SELECT rowid FROM chunks_fts WHERE chunks_fts MATCH ?)"
-            " AND c.kind = 'figure' AND json_extract(c.data, '$.ref') = ?"
-            f" AND {live('d')}"
-            " ORDER BY c.id",
-            (f'"{ref}"', ref),
-        ):
+        shown = [
+            c
+            for c in con.execute(
+                "SELECT c.id, c.doc_id, json_extract(c.data, '$.caption')"
+                " FROM chunks c JOIN documents d ON d.id = c.doc_id"
+                " WHERE c.id IN"
+                " (SELECT rowid FROM chunks_fts WHERE chunks_fts MATCH ?)"
+                " AND c.kind = 'figure' AND json_extract(c.data, '$.ref') = ?"
+                f" AND {live('d')}"
+                " ORDER BY c.id",
+                (f'"{ref}"', ref),
+            )
+            if int(c[1]) not in hidden
+        ]
+        for c in shown:
             out.append(
                 {
                     "ref": ref,
@@ -125,4 +161,5 @@ def melody_candidates(
                     "caption": str(c[2] or ""),
                 }
             )
+        rank += bool(shown)
     return out

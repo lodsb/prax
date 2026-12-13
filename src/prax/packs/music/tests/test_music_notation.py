@@ -164,3 +164,33 @@ def test_a_worker_reads_at_most_half_its_cores_at_once(
     for cores, at_once in ((16, notation.AT_ONCE), (4, 2), (1, 1), (None, 1)):
         monkeypatch.setattr(notation.os, "cpu_count", lambda c=cores: c)
         assert notation.at_once() == at_once
+
+
+def test_a_reading_that_fails_loses_only_its_own_figure(
+    client: TestClient,
+    con: sqlite3.Connection,
+    readers: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    doc = _lesson(con)
+    real = notation.read_one
+    hit: list[str] = []
+
+    def read_one(item: dict[str, object], data: bytes) -> dict[str, object]:
+        if not hit:
+            hit.append(str(item["ref"]))
+            raise OSError("no space left on device")
+        return real(item, data)
+
+    monkeypatch.setattr(notation, "read_one", read_one)
+    door = worker.Door("http://testserver", client=client, name="test-worker")
+    assert notation.REGISTERED["notation"].run(Pass(door=door)) is not None
+    marks = [
+        c["data"]["notation"]
+        for c in store.list_chunks(con, doc)
+        if c["kind"] == "figure" and c["data"].get("notation")
+    ]
+    assert len(marks) == 2  # both kept, the one that raised as failed
+    assert ["OSError: no space" in (m.get("failed") or "") for m in marks].count(
+        True
+    ) == 1

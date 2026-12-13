@@ -5,6 +5,7 @@ from __future__ import annotations
 import sqlite3
 from itertools import pairwise
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -304,6 +305,33 @@ def test_a_pack_s_mark_outlives_a_re_read(con: sqlite3.Connection) -> None:
     # another picture: the mark was not made of it
     store.index_text(con, doc_id, text.replace(ref, "ef" * 32))
     assert marks() == [None]
+    # a value equal to the ref under another key carries nothing: a second
+    # picture captioned with the first one's ref
+    store.index_text(con, doc_id, text)
+    kept = store.set_chunk_marks(
+        con,
+        [{"chunk_id": c["chunk_id"], "mark": mark} for c in _figures(con, doc_id)],
+        kind="figure",
+        key="notation",
+        field="ref",
+    )
+    other = "ab" * 32
+    store.index_text(
+        con,
+        doc_id,
+        text.replace("## 1.1 Data", f"![{ref}](figure:{other})\n\n## 1.1 Data", 1),
+    )
+    by_ref = {
+        c["data"]["ref"]: c["data"].get("notation") for c in _figures(con, doc_id)
+    }
+    assert by_ref == {ref: mark, other: None}
+    with pytest.raises(ValueError, match="made of data.ref"):
+        store.set_chunk_marks(con, [], kind="figure", key="notation", field="caption")
+
+
+def _figures(con: sqlite3.Connection, doc_id: int) -> list[dict[str, Any]]:
+    """The document's figure chunks that name a picture."""
+    return [c for c in store.list_chunks(con, doc_id) if (c["data"] or {}).get("ref")]
 
 
 def test_a_display_equation_is_a_chunk_of_its_own() -> None:

@@ -142,6 +142,7 @@ from .melodies import (  # noqa: F401
     melodies_unindexed,
     melody_candidates,
     melody_of_figure,
+    prune_melodies,
     set_melodies,
 )
 from .query import (  # noqa: F401
