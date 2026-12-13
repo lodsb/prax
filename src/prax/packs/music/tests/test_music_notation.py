@@ -8,7 +8,7 @@ from __future__ import annotations
 import base64
 import io
 import sqlite3
-import stat
+import sys
 from pathlib import Path
 
 import pytest
@@ -60,9 +60,10 @@ notation, badly printed</figcaption></figure><p>{WORDS}</p>
 
 
 def _fake(path: Path, body: str) -> str:
-    path.write_text("#!/bin/sh\n" + body)
-    path.chmod(path.stat().st_mode | stat.S_IEXEC)
-    return str(path)
+    """A reader's command: a Python script run by this interpreter, so the
+    fake runs where the suite does (Windows has no /bin/sh)."""
+    path.write_text("import shutil, sys\nfrom pathlib import Path\n" + body)
+    return f'"{sys.executable}" "{path}"'
 
 
 @pytest.fixture()
@@ -76,14 +77,18 @@ def readers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     with zipfile.ZipFile(mxl, "w") as z:
         z.writestr("page.xml", OTHER)
     (tmp_path / "smudge.png").write_bytes(SMUDGE)
+    smudge, xml = str(tmp_path / "smudge.png"), str(tmp_path / "x.musicxml")
     homr = _fake(
-        tmp_path / "homr",
-        f'cmp -s "$1" {tmp_path / "smudge.png"} && exit 1\n'
-        f'cp {tmp_path / "x.musicxml"} "${{1%.*}}.musicxml"\n',
+        tmp_path / "homr.py",
+        "image = Path(sys.argv[1])\n"
+        f"if image.read_bytes() == Path({smudge!r}).read_bytes():\n"
+        "    sys.exit(1)\n"
+        f"shutil.copy({xml!r}, image.with_suffix('.musicxml'))\n",
     )
     aud = _fake(
-        tmp_path / "audiveris",
-        f'while [ "$1" != "-output" ]; do shift; done\nmkdir -p "$2"; cp {mxl} "$2"/\n',
+        tmp_path / "audiveris.py",
+        "out = Path(sys.argv[sys.argv.index('-output') + 1])\n"
+        f"out.mkdir(parents=True, exist_ok=True)\nshutil.copy({str(mxl)!r}, out)\n",
     )
     monkeypatch.setenv("PRAX_MUSIC_HOMR", homr)
     monkeypatch.setenv("PRAX_MUSIC_AUDIVERIS", aud)
@@ -194,3 +199,23 @@ def test_a_reading_that_fails_loses_only_its_own_figure(
     assert ["OSError: no space" in (m.get("failed") or "") for m in marks].count(
         True
     ) == 1
+
+
+@pytest.mark.parametrize(
+    ("raw", "posix", "argv"),
+    [
+        (["/opt/homr env/bin/homr", "-v"], True, ["/opt/homr env/bin/homr", "-v"]),
+        ('"/opt/homr env/bin/homr" -v', True, ["/opt/homr env/bin/homr", "-v"]),
+        (r"C:\homr\homr.exe -v", False, [r"C:\homr\homr.exe", "-v"]),
+        (
+            r'"C:\Program Files\homr.exe" -v',
+            False,
+            [r"C:\Program Files\homr.exe", "-v"],
+        ),
+        ("", True, None),
+    ],
+)
+def test_a_reader_command_keeps_its_paths(
+    raw: object, posix: bool, argv: list[str] | None
+) -> None:
+    assert notation._command(raw, posix=posix) == argv

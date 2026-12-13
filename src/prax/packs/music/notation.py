@@ -91,8 +91,17 @@ def words() -> tuple[str, ...]:
     return tuple(str(w) for w in got)
 
 
-def _command(raw: object) -> list[str] | None:
-    return shlex.split(str(raw)) if raw else None
+def _command(raw: object, posix: bool = os.name != "nt") -> list[str] | None:
+    """A command setting as its argv: a YAML list as it is, a string split
+    as its platform's shell would, so a Windows path keeps its backslashes
+    (a quoted word loses its quotes)."""
+    if not raw:
+        return None
+    if isinstance(raw, (list, tuple)):
+        return [str(w) for w in raw]
+    if posix:
+        return shlex.split(str(raw))
+    return [w.strip('"') for w in shlex.split(str(raw), posix=False)]
 
 
 def homr() -> list[str]:
