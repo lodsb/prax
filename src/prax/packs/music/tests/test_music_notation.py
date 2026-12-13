@@ -1,0 +1,150 @@
+"""The notation step (plan item AZ 2): the figures whose reading names
+notation are read by homr and Audiveris, the MusicXML filed in the
+archive and the mark kept on the chunk; a figure no reader can read is
+kept as failed and not handed out again."""
+
+from __future__ import annotations
+
+import base64
+import io
+import sqlite3
+import stat
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from PIL import Image
+
+from prax import store, work, worker
+from prax.packs.music import notation
+from prax.parsers import queue
+from prax.steps.base import Pass
+
+XML = """<?xml version="1.0"?><score-partwise><part id="P1"><measure number="1">
+<attributes><divisions>1</divisions></attributes>
+<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration></note>
+<note><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration></note>
+<note><pitch><step>E</step><octave>4</octave></pitch><duration>2</duration></note>
+</measure></part></score-partwise>"""
+OTHER = XML.replace("<step>E</step>", "<step>G</step>")
+
+
+def _png(colour: int, size: tuple[int, int] = (300, 120), noise: bool = True) -> bytes:
+    im = Image.new("RGB", size, (colour, colour, colour))
+    px = im.load()
+    assert px is not None
+    for x in range(0, size[0], 3) if noise else ():  # a flat image is an icon
+        for y in range(0, size[1], 3):
+            px[x, y] = ((x * 7 + colour) % 256, (y * 11) % 256, (x + y) % 256)
+    out = io.BytesIO()
+    im.save(out, format="PNG")
+    return out.getvalue()
+
+
+def _url(data: bytes) -> str:
+    return "data:image/png;base64," + base64.b64encode(data).decode()
+
+
+SCORE, PORTRAIT, SMUDGE = _png(250), _png(40), _png(120)
+WORDS = "A paragraph about the lesson at hand, long enough to be a page. " * 6
+PAGE = f"""<html><head><title>Lesson</title></head><body><main>
+<h1>Lesson</h1><p>{WORDS}</p>
+<figure><img src="{_url(SCORE)}" alt="score"><figcaption>Example 1, a melody
+on a treble clef staff</figcaption></figure><p>{WORDS}</p>
+<figure><img src="{_url(PORTRAIT)}" alt="portrait"><figcaption>The composer in
+1910</figcaption></figure><p>{WORDS}</p>
+<figure><img src="{_url(SMUDGE)}" alt="smudge"><figcaption>Example 2, in staff
+notation, badly printed</figcaption></figure><p>{WORDS}</p>
+</main></body></html>"""
+
+
+def _fake(path: Path, body: str) -> str:
+    path.write_text("#!/bin/sh\n" + body)
+    path.chmod(path.stat().st_mode | stat.S_IEXEC)
+    return str(path)
+
+
+@pytest.fixture()
+def readers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """homr writes XML beside a figure, except the smudge's (``cmp``);
+    Audiveris exports OTHER as an .mxl."""
+    (tmp_path / "x.musicxml").write_text(XML)
+    mxl = tmp_path / "page.mxl"
+    import zipfile
+
+    with zipfile.ZipFile(mxl, "w") as z:
+        z.writestr("page.xml", OTHER)
+    (tmp_path / "smudge.png").write_bytes(SMUDGE)
+    homr = _fake(
+        tmp_path / "homr",
+        f'cmp -s "$1" {tmp_path / "smudge.png"} && exit 1\n'
+        f'cp {tmp_path / "x.musicxml"} "${{1%.*}}.musicxml"\n',
+    )
+    aud = _fake(
+        tmp_path / "audiveris",
+        f'while [ "$1" != "-output" ]; do shift; done\nmkdir -p "$2"; cp {mxl} "$2"/\n',
+    )
+    monkeypatch.setenv("PRAX_MUSIC_HOMR", homr)
+    monkeypatch.setenv("PRAX_MUSIC_AUDIVERIS", aud)
+
+
+def _lesson(con: sqlite3.Connection) -> int:
+    doc = int(
+        store.register(con, PAGE.encode(), mime="text/html", title="Lesson")["doc_id"]
+    )
+    assert queue.run(con, [doc]).actions == {"created": 1}
+    return doc
+
+
+def test_only_the_figures_of_notation_are_handed_out(
+    client: TestClient, con: sqlite3.Connection
+) -> None:
+    _lesson(con)
+    handed = client.get("/work/notation").json()["items"]
+    work._leases.clear()
+    caps = []
+    for it in handed:
+        chunk = store.get_chunk(con, it["chunk_id"])
+        assert chunk is not None
+        caps.append(chunk["data"]["caption"])
+    assert len(caps) == 2 and all("Example" in c for c in caps)
+
+
+def test_a_figure_is_read_filed_and_not_handed_out_again(
+    client: TestClient, con: sqlite3.Connection, readers: None
+) -> None:
+    doc = _lesson(con)
+    door = worker.Door("http://testserver", client=client, name="test-worker")
+    said = notation.REGISTERED["notation"].run(Pass(door=door))
+    assert said is not None and said.startswith("2 figures of notation read, 1 without")
+    marks = {
+        " ".join(c["data"]["caption"].split()).split(",")[0]: c["data"].get("notation")
+        for c in store.list_chunks(con, doc)
+        if c["kind"] == "figure"
+    }
+    read, failed = marks["Example 1"], marks["Example 2"]
+    assert marks["The composer in 1910"] is None
+    assert read["v"] == notation.VERSION and read["notes"] == 3
+    assert read["agree"] == pytest.approx(0.67, abs=0.01)  # C D E against C D G
+    assert store.archive_path(read["xml"]).read_text() == XML
+    assert failed["failed"] == "homr found no staff" and "xml" not in failed
+    assert client.get("/work/notation").json()["items"] == []
+
+
+def test_a_worker_without_homr_asks_for_nothing(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("PRAX_MUSIC_HOMR", raising=False)
+    door = worker.Door("http://testserver", client=client, name="test-worker")
+    assert notation.REGISTERED["notation"].run(Pass(door=door)) is None
+
+
+def test_a_figure_goes_on_an_a4_page_for_audiveris() -> None:
+    page = Image.open(io.BytesIO(notation.as_page(_png(0, (2000, 100), noise=False))))
+    assert page.size == notation.PAGE
+    assert page.info["dpi"] == pytest.approx((300, 300), abs=0.1)
+    # too wide at 2.5 times: scaled to the page's width inside its margins
+    assert page.getpixel((notation.PAGE[0] - notation.MARGIN - 2, notation.MARGIN)) == 0
+    assert (
+        page.getpixel((notation.PAGE[0] - notation.MARGIN + 2, notation.MARGIN)) == 255
+    )

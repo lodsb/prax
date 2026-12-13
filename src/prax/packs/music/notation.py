@@ -1,0 +1,284 @@
+"""The ``notation`` step (plan item AZ 2): a figure of music notation read
+into MusicXML by homr, with Audiveris as a second reader whose agreement is
+the reading's confidence.
+
+The pilot of 2026-12-11 (``docs/eval/omr-pilot-2026-12-11.md``, graded
+2026-12-12) chose homr. It was usable on 16 of 32 figures. Where Audiveris's
+pitches agreed with it at 0.8 or more, homr was usable on 7 of 9; below
+0.5, on 4 of 12. Audiveris's own notes are rarely usable, so only its
+agreement is kept. Qwen4 was not a candidate. No reader writes a quarter
+tone, so a maqam figure is read in its Western rounding.
+
+**Which figures.** The figures whose reading names notation, by the pack
+lexicon's ``notation_words``. The door hands out figure chunks not read at
+``VERSION`` (``store.chunks_to_mark`` with those words).
+
+**The worker.** It fetches each figure from the door and runs homr on it in
+a child process (``music.homr``, the command of an environment of its own).
+Audiveris runs on the figure scaled 2.5 times on a white A4 page at 300 dpi
+(``music.audiveris``, optional), because it reads a whole page and fails on
+a crop. Both run on the CPU: homr about 4 s a figure, Audiveris about 13 s.
+
+**The door.** It files the MusicXML in the archive by its sha256 and keeps
+the mark as the chunk's ``data.notation``:
+- ``v``, ``sha`` (of the figure's ref), ``reader``;
+- ``xml`` (the archive digest), ``notes``;
+- ``agree``: difflib's ratio of the two top lines' pitches, or absent;
+- or ``failed`` with why.
+
+A failed figure keeps its version, so it is not handed out again. Bump
+``VERSION`` when the readers or how they run change.
+"""
+
+from __future__ import annotations
+
+import difflib
+import hashlib
+import io
+import shlex
+import subprocess
+import tempfile
+import time
+import zipfile
+from pathlib import Path
+from typing import Any, TypedDict
+
+from prax import config, store
+from prax.graph import ontology
+from prax.steps import leases
+from prax.steps.base import HandOut, Pass, Step, TakeIn
+
+from . import melody
+
+VERSION = 1
+BATCH = 4  # figures a batch: about a minute with both readers, which every
+# other step of the worker waits through (it runs them one after another)
+READER = "homr"
+TIMEOUT_S = 300.0  # one reader on one figure
+
+
+class Mark(TypedDict):
+    """Which chunks a pack marks, and under what (``store.chunks_to_mark``)."""
+
+    kind: str
+    key: str
+    field: str
+
+
+MARK: Mark = {"kind": "figure", "key": "notation", "field": "ref"}
+PAGE = (2480, 3508)  # A4 at 300 dpi, what Audiveris reads
+SCALE = 2.5  # a figure is a crop of a page at screen resolution
+MARGIN = 120
+
+
+class NotationUnavailable(RuntimeError):
+    """This worker has no homr to run."""
+
+
+def ref_sha(ref: str) -> str:
+    return hashlib.sha256(ref.encode("utf-8")).hexdigest()
+
+
+def words() -> tuple[str, ...]:
+    """The phrases a notation figure's reading uses (the lexicon's)."""
+    got = ontology.lexicon().section("notation_words") or ()
+    return tuple(str(w) for w in got)
+
+
+def _command(raw: object) -> list[str] | None:
+    return shlex.split(str(raw)) if raw else None
+
+
+def homr() -> list[str]:
+    cmd = _command(config.setting("music.homr", "PRAX_MUSIC_HOMR"))
+    if not cmd:
+        raise NotationUnavailable(
+            "the notation step needs music.homr in prax.yaml: the homr command"
+            " of an environment that has it (docs/howto.md, 'Reading notation')"
+        )
+    if not Path(cmd[0]).exists():
+        raise NotationUnavailable(f"music.homr names {cmd[0]}, which does not exist")
+    return cmd
+
+
+def audiveris() -> list[str] | None:
+    cmd = _command(config.setting("music.audiveris", "PRAX_MUSIC_AUDIVERIS"))
+    return cmd if cmd and Path(cmd[0]).exists() else None
+
+
+def _timeout() -> float:
+    return config.number("music.timeout_s", "PRAX_MUSIC_TIMEOUT_S", TIMEOUT_S)
+
+
+def read_homr(image: Path, cmd: list[str]) -> str:
+    """homr's MusicXML of one figure. homr writes it beside the image."""
+    subprocess.run(
+        [*cmd, image.name],
+        cwd=image.parent,
+        capture_output=True,
+        timeout=_timeout(),
+        check=False,
+    )
+    out = image.with_suffix(".musicxml")
+    if not out.exists():
+        raise RuntimeError("homr found no staff")
+    return out.read_text(encoding="utf-8")
+
+
+def as_page(data: bytes) -> bytes:
+    """The figure scaled on a white A4 page at 300 dpi, as a PNG."""
+    from PIL import Image
+
+    fig = Image.open(io.BytesIO(data)).convert("L")
+    room = PAGE[0] - 2 * MARGIN
+    scale = min(SCALE, room / fig.width)
+    fig = fig.resize(
+        (max(1, round(fig.width * scale)), max(1, round(fig.height * scale)))
+    )
+    page = Image.new("L", PAGE, 255)
+    page.paste(fig, (MARGIN, MARGIN))
+    out = io.BytesIO()
+    page.save(out, format="PNG", dpi=(300, 300))
+    return out.getvalue()
+
+
+def read_audiveris(image: Path, cmd: list[str]) -> str | None:
+    """Audiveris's MusicXML of the figure on a page, or None."""
+    page = image.with_name("page.png")
+    page.write_bytes(as_page(image.read_bytes()))
+    out = image.parent / "aud"
+    subprocess.run(
+        [*cmd, "-batch", "-export", "-output", str(out), str(page)],
+        capture_output=True,
+        timeout=_timeout(),
+        check=False,
+    )
+    for mxl in sorted(out.rglob("*.mxl")):
+        with zipfile.ZipFile(mxl) as z:
+            names = [
+                n
+                for n in z.namelist()
+                if n.endswith((".xml", ".musicxml")) and not n.startswith("META-INF")
+            ]
+            if names:
+                return z.read(names[0]).decode("utf-8", "replace")
+    return None
+
+
+def _pitches(xml: str) -> list[float]:
+    return [p for p, _ in melody.from_musicxml(xml) if p is not None]
+
+
+def agreement(first: str, second: str | None) -> float | None:
+    """How alike two readings' top lines are, 0 to 1 (difflib's ratio of
+    their pitches), or None when one has none."""
+    if not second:
+        return None
+    try:
+        a, b = _pitches(first), _pitches(second)
+    except Exception:  # noqa: BLE001 - a reading no parser takes agrees with nothing
+        return None
+    if not a or not b:
+        return None
+    return round(difflib.SequenceMatcher(None, a, b).ratio(), 2)
+
+
+def read_one(item: dict[str, Any], data: bytes) -> dict[str, Any]:
+    """One figure's mark, the MusicXML in it as text (the door files it)."""
+    mark: dict[str, Any] = {
+        "v": VERSION,
+        "sha": ref_sha(str(item["ref"])),
+        "reader": READER,
+    }
+    with tempfile.TemporaryDirectory(prefix="prax-notation-") as tmp:
+        image = Path(tmp) / "figure.png"
+        image.write_bytes(data)
+        try:
+            xml = read_homr(image, homr())
+        except (RuntimeError, subprocess.TimeoutExpired) as e:
+            return {**mark, "failed": str(e)[:200]}
+        try:
+            notes = len(_pitches(xml))
+        except Exception:  # noqa: BLE001 - kept: the MusicXML is homr's, unparsed here
+            notes = 0
+        mark.update(xml=xml, notes=notes)
+        second = audiveris()
+        if second:
+            try:
+                agree = agreement(xml, read_audiveris(image, second))
+            except (OSError, subprocess.TimeoutExpired, zipfile.BadZipFile):
+                agree = None
+            if agree is not None:
+                mark["agree"] = agree
+    return mark
+
+
+class Notation(Step):
+    name = "notation"
+
+    def hand_out(self, h: HandOut) -> dict[str, Any]:
+        found = store.chunks_to_mark(
+            h.con,
+            version=VERSION,
+            limit=BATCH,
+            skip=tuple(sorted(leases.leased(self.name))),
+            words=words(),
+            **MARK,
+        )
+        h.lease([f["chunk_id"] for f in found])
+        return h.batch(
+            [
+                {"chunk_id": f["chunk_id"], "doc_id": f["doc_id"], "ref": f["value"]}
+                for f in found
+            ]
+        )
+
+    def take_in(self, t: TakeIn) -> dict[str, Any]:
+        t.release([int(r["chunk_id"]) for r in t.results])
+        marks = []
+        for r in t.results:
+            mark = dict(r.get("mark") or {})
+            if r.get("error") or not mark:
+                continue
+            if mark.get("xml"):
+                mark["xml"] = store.archive_blob(str(mark["xml"]).encode("utf-8"))
+            marks.append({"chunk_id": r["chunk_id"], "mark": mark})
+        t.out["applied"] = store.set_chunk_marks(t.con, marks, **MARK)
+        t.out["failed"] = sum(1 for m in marks if m["mark"].get("failed"))
+        return t.out
+
+    def run(self, p: Pass) -> str | None:
+        try:
+            homr()
+        except NotationUnavailable:
+            return None  # no homr on this worker: nothing asked
+        items = p.fetch(self.name).get("items") or []
+        if not items:
+            return None
+        t0 = time.monotonic()
+        results = []
+        for it in items:
+            try:
+                data = p.door.get_bytes(f"/doc/{it['doc_id']}/figure/{it['ref']}")
+            except Exception as e:  # noqa: BLE001 - not there: kept as failed
+                results.append(
+                    {
+                        "chunk_id": it["chunk_id"],
+                        "mark": {
+                            "v": VERSION,
+                            "sha": ref_sha(str(it["ref"])),
+                            "reader": READER,
+                            "failed": f"the figure could not be fetched: {e}"[:200],
+                        },
+                    }
+                )
+                continue
+            results.append({"chunk_id": it["chunk_id"], "mark": read_one(it, data)})
+        rep = p.post(self.name, {"results": results})
+        return (
+            f"{rep.get('applied', 0)} figures of notation read, {rep.get('failed', 0)}"
+            f" without a staff ({time.monotonic() - t0:.0f} s)"
+        )
+
+
+REGISTERED = {"notation": Notation()}

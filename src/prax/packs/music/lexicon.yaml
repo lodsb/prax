@@ -13,3 +13,11 @@
 own_words:
   scale_segment: [jins, ajnas, cins, cesni, çeşni, dang, scale segment]
   musical_mode: [mode, modes, maqam, maqamat, makam, raga, ragas]
+
+# notation_words: what a figure's reading says when the figure is music
+# notation, so the notation step reads only those figures (plan item AZ 1).
+# Phrases, matched in the figure chunk's text through the full-text index.
+# On 2026-12-11 they named 10,785 of 161,739 figures; 32 of 36 drawn were
+# notation (the rest a collage, a table, a miniature, function symbols).
+notation_words: [staff notation, musical notation, music notation, treble clef,
+  bass clef, stave, sheet music, musical score, staff lines, notes on a staff]

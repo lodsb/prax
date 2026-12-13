@@ -21,7 +21,7 @@ from __future__ import annotations
 import hashlib
 import itertools
 import time
-from typing import Any
+from typing import Any, TypedDict
 
 from prax import store
 from prax.steps import leases
@@ -32,9 +32,19 @@ from . import check, tool
 CHECK_VERSION = 3  # 2: the runtime's judge; 3: its reading ambiguities (2026-10-02)
 BATCH = 50  # formulas a batch, whatever a worker's own batch size
 ONE_TIMEOUT_S = 20.0  # one formula, when its batch failed
+
+
+class Mark(TypedDict):
+    """Which chunks a pack marks, and under what (``store.chunks_to_mark``)."""
+
+    kind: str
+    key: str
+    field: str
+
+
 # where the check is kept: a display formula's ``data.check``, made of its
 # ``data.latex`` (``store.chunks_to_mark``, ``store.set_chunk_marks``)
-MARK = {"kind": "formula", "key": "check", "field": "latex"}
+MARK: Mark = {"kind": "formula", "key": "check", "field": "latex"}
 
 
 def nearby_note(check: dict[str, Any]) -> str | None:

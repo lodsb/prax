@@ -584,21 +584,37 @@ def chunks_to_mark(
     version: int,
     limit: int = 50,
     skip: tuple[int, ...] = (),
+    words: tuple[str, ...] = (),
 ) -> list[dict[str, Any]]:
     """Chunks of ``kind`` with a ``data.<field>`` that a pack has not
     marked at this ``version`` (``data.<key>.v``): ``{chunk_id, doc_id,
     value}``, oldest first. A re-chunk drops a mark, and the chunk comes
-    back here (the maths pack's check of a formula's LaTeX)."""
+    back here (the maths pack's check of a formula's LaTeX). ``words``
+    keeps the chunks whose text holds one of these phrases, through the
+    full-text index (the music pack's figures that are notation: 0.6 s
+    over 161,739 figures, where a LIKE scan took 10 s)."""
     if key not in packs.chunk_mark_keys():
         raise ValueError(f"no pack marks chunks under {key!r}")
     # leased chunks left out; "NOT IN (NULL)" would leave out everything
     gaps = f" AND id NOT IN ({','.join('?' * len(skip))})" if skip else ""
+    phrases = [" ".join(w.replace('"', " ").split()) for w in words]
+    match = " OR ".join(f'"{p}"' for p in phrases if p)
+    among = " AND id IN (SELECT rowid FROM chunks_fts WHERE chunks_fts MATCH ?)"
     rows = con.execute(
         "SELECT id, doc_id, json_extract(data, ?) AS value FROM chunks"
         " WHERE kind = ? AND json_extract(data, ?) IS NOT NULL"
         " AND coalesce(json_extract(data, ?), 0) != ?"
-        f"{gaps} ORDER BY id LIMIT ?",
-        (f"$.{field}", kind, f"$.{field}", f"$.{key}.v", version, *skip, limit),
+        f"{among if match else ''}{gaps} ORDER BY id LIMIT ?",
+        (
+            f"$.{field}",
+            kind,
+            f"$.{field}",
+            f"$.{key}.v",
+            version,
+            *((match,) if match else ()),
+            *skip,
+            limit,
+        ),
     ).fetchall()
     return [
         {"chunk_id": r["id"], "doc_id": r["doc_id"], "value": r["value"]} for r in rows

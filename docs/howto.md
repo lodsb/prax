@@ -1266,6 +1266,41 @@ A formula from the library is passed as `chunk:<id>` (the ids are in
 search results). Every answer shows how the formula was read: check it
 before trusting a result.
 
+### Reading notation
+
+The music pack's `notation` step reads a figure of music notation into
+MusicXML. homr reads it, and Audiveris reads it a second time; how far the
+two agree is the reading's confidence. Only figures whose reading names
+notation are read (the pack lexicon's `notation_words`). Both readers run
+on the worker's CPU: homr about 4 s a figure, Audiveris about 13 s
+(`docs/eval/omr-pilot-2026-12-11.md`). Each needs an environment of its
+own:
+
+    python3.12 -m venv ~/tools/omr/.venv
+    ~/tools/omr/.venv/bin/pip install homr==1.0.*
+    # Audiveris 5.11: unpack its .deb into ~/tools/audiveris (it needs Java)
+
+Then, in `prax.yaml`:
+
+    packs: [maths, music]
+    music:
+      homr: /home/<you>/tools/omr/.venv/bin/homr
+      audiveris: /home/<you>/tools/audiveris/root/opt/audiveris/bin/Audiveris
+      timeout_s: 300
+
+Then restart the door and the worker: `prax up --restart door`, then
+`prax up --restart worker`.
+
+- **What is kept.** A figure's reading is its chunk's `data.notation`:
+  the MusicXML's digest in the archive (`xml`), how many notes its top
+  line has, and `agree`, 0 to 1. Audiveris is optional: without it there
+  is no `agree`.
+- **A figure homr cannot read** keeps `failed` and is not asked for
+  again.
+- **When it is read again.** Bump `notation.VERSION` and every notation
+  figure is read again. A re-chunk drops the marks, so the figures come
+  back too. The MusicXML of an unchanged figure lands on the same digest.
+
 ### Typing rules over the queue
 
 A model's misfits are systematic:
