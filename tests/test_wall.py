@@ -145,6 +145,7 @@ WALKED = (
     ("PUT", "/doc/1/title"),
     ("POST", "/ingest/file"),
     ("POST", "/maths"),
+    ("GET", "/melody"),
     ("GET", "/work/status"),
     ("POST", "/projects/sync"),
     # the web page's reads (test_the_web_page_with_a_named_token)

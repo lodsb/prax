@@ -30,6 +30,7 @@ ORDER = (
     "fusion",
     "similar",
     "faces",
+    "melodies",
 )
 
 from .compounds import (  # noqa: F401
@@ -136,6 +137,12 @@ from .legs import (  # noqa: F401
     _rrf,
     _share,
     _vec_search,
+)
+from .melodies import (  # noqa: F401
+    melodies_unindexed,
+    melody_candidates,
+    melody_of_figure,
+    set_melodies,
 )
 from .query import (  # noqa: F401
     ACRONYM_EXPANSIONS,

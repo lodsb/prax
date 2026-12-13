@@ -140,6 +140,7 @@ PASSES = (
     "events",
     "facegroups",
     "versions",
+    "melodies",
 )
 # a pass only when named: the nightly has no reason to
 ON_REQUEST = ("rechunk", "rejudge", "vectors")
@@ -1098,6 +1099,17 @@ def _versions(con: sqlite3.Connection, job: Job) -> dict[str, Any]:
     return find_versions(con)
 
 
+def _melodies(con: sqlite3.Connection, job: Job) -> dict[str, Any]:
+    """The melodies of the figures read into MusicXML that have none at
+    the music pack's current words (``prax.packs.music.tunes.backfill``,
+    plan item AZ 3): the readings filed before migration 80, and all of
+    them again after a change of ``melody.VERSION``. No model; a third of
+    a second when nothing is due."""
+    from prax.packs.music import tunes
+
+    return tunes.backfill(con)
+
+
 def _facegroups(con: sqlite3.Connection, job: Job) -> dict[str, Any]:
     """The faces that are probably one person, grouped again by density
     over the face vectors (``prax.ml.clusters``, HDBSCAN over each face's
@@ -1159,6 +1171,7 @@ _RUN = {
     "events": _events,
     "facegroups": _facegroups,
     "versions": _versions,
+    "melodies": _melodies,
 }
 
 

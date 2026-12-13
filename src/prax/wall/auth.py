@@ -94,6 +94,7 @@ READER_ROUTES = _routes(
     # a reader's ask answers with no paid model (api.ask)
     ("POST", r"/ask"),
     ("POST", r"/maths"),
+    ("GET", r"/melody"),
     ("GET", r"/work/status"),
     ("GET", r"/changes"),
     ("GET", r"/ontology"),

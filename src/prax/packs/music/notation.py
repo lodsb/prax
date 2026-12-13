@@ -19,8 +19,9 @@ Audiveris runs on the figure scaled 2.5 times on a white A4 page at 300 dpi
 (``music.audiveris``, optional), because it reads a whole page and fails on
 a crop. Both run on the CPU: homr about 4 s a figure, Audiveris about 13 s.
 
-**The door.** It files the MusicXML in the archive by its sha256 and keeps
-the mark as the chunk's ``data.notation``:
+**The door.** It files the MusicXML in the archive by its sha256, indexes
+the figure's melody (``tunes``, plan item AZ 3) and keeps the mark as the
+chunk's ``data.notation``:
 - ``v``, ``sha`` (of the figure's ref), ``reader``;
 - ``xml`` (the archive digest), ``notes``;
 - ``agree``: difflib's ratio of the two top lines' pitches, or absent;
@@ -234,17 +235,33 @@ class Notation(Step):
         )
 
     def take_in(self, t: TakeIn) -> dict[str, Any]:
+        from . import tunes
+
         t.release([int(r["chunk_id"]) for r in t.results])
         marks = []
+        xml: dict[int, str] = {}
         for r in t.results:
             mark = dict(r.get("mark") or {})
             if r.get("error") or not mark:
                 continue
             if mark.get("xml"):
-                mark["xml"] = store.archive_blob(str(mark["xml"]).encode("utf-8"))
+                xml[int(r["chunk_id"])] = str(mark["xml"])
+                mark["xml"] = store.archive_blob(
+                    xml[int(r["chunk_id"])].encode("utf-8")
+                )
             marks.append({"chunk_id": r["chunk_id"], "mark": mark})
         t.out["applied"] = store.set_chunk_marks(t.con, marks, **MARK)
         t.out["failed"] = sum(1 for m in marks if m["mark"].get("failed"))
+        # the melodies of the marks that landed (a chunk whose ref changed
+        # under its mark kept none): plan item AZ 3, ``tunes``
+        readings = []
+        for m in marks:
+            cid = int(m["chunk_id"])
+            chunk = store.get_chunk(t.con, cid) if cid in xml else None
+            ref = str(((chunk or {}).get("data") or {}).get("ref") or "")
+            if ref and ref_sha(ref) == m["mark"].get("sha"):
+                readings.append((ref, str(m["mark"]["xml"]), xml[cid]))
+        t.out["melodies"] = tunes.index(t.con, readings)
         return t.out
 
     def run(self, p: Pass) -> str | None:

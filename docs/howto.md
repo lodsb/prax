@@ -1289,7 +1289,10 @@ Then, in `prax.yaml`:
       timeout_s: 300
 
 Then restart the door and the worker: `prax up --restart door`, then
-`prax up --restart worker`.
+`prax up --restart worker`. A supervisor started before the music pack's
+code refuses the `music:` section itself. If the door does not come back,
+`prax up --stop` and start `prax up` again; a login entry's service does
+that on its own.
 
 - **What is kept.** A figure's reading is its chunk's `data.notation`:
   the MusicXML's digest in the archive (`xml`), how many notes its top
@@ -1298,8 +1301,29 @@ Then restart the door and the worker: `prax up --restart door`, then
 - **A figure homr cannot read** keeps `failed` and is not asked for
   again.
 - **When it is read again.** Bump `notation.VERSION` and every notation
-  figure is read again. A re-chunk drops the marks, so the figures come
-  back too. The MusicXML of an unchanged figure lands on the same digest.
+  figure is read again. A rechunk or a re-read keeps the mark on the
+  figure with the same picture. The MusicXML of an unchanged figure lands
+  on the same digest.
+
+Each figure read is also indexed by its tune (plan item AZ 3): the
+intervals of its top line, in quarter tones, with the rhythm as ratios.
+Two figures of one tune match in any key and at any speed. Ask for them
+with the MCP tool `melody`, or the door's `GET /melody`:
+
+    GET /melody?figure=2895006          # figures like this one
+    GET /melody?intervals=4,3,3         # up a tone, then two 3/4 tones
+
+Each hit is a figure and its document, with a `score` from 0 to 1. The
+score says how much of the query's line occurs in the figure.
+
+- **Where it is kept.** In the `melodies` table, by the picture's ref,
+  with its own full-text index (`melodies_fts`, migration 80). A plain
+  search never meets the words.
+- **Filled when.** The notation step indexes each batch it files. The
+  `melodies` pass of `prax maintain` indexes the readings filed before,
+  and all of them again after a change of `melody.VERSION`.
+- **Quarter tones.** No reader writes them yet, so a maqam's figure is
+  indexed in its Western rounding.
 
 ### Typing rules over the queue
 

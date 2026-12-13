@@ -1,0 +1,128 @@
+"""The melodies of read figures (plan item AZ 3, migration 80): kept by the
+figure's ref with their steps and words, searched by a full-text index of
+their own. The words and their alignment are the music pack's
+(``prax.packs.music.melody``, ``.tunes``); here is only what is kept, and
+which figures a candidate's ref is in."""
+
+from __future__ import annotations
+
+import re
+import sqlite3
+from typing import Any
+
+from ..base import (
+    _guards,
+    _reading,
+    _scrubbed,
+    _serialized,
+    live,
+)
+
+# a melody word as melody.words writes it: m, p or r, then letters and digits
+_WORD = re.compile(r"m[pr][a-z0-9]+")
+_REF = re.compile(r"[0-9a-f]{16,64}")  # a figure's ref: a digest, one token
+
+
+@_serialized
+def set_melodies(con: sqlite3.Connection, rows: list[dict[str, Any]]) -> int:
+    """Keep each figure's melody (``{ref, xml, steps, words, version}``),
+    replacing the one its ref had; returns how many were kept."""
+    con.executemany(
+        "INSERT INTO melodies (ref, xml, steps, words, version) VALUES (?,?,?,?,?)"
+        " ON CONFLICT(ref) DO UPDATE SET xml = excluded.xml,"
+        " steps = excluded.steps, words = excluded.words,"
+        " version = excluded.version,"
+        " indexed_at = strftime('%Y-%m-%dT%H:%M:%SZ','now')",
+        [(r["ref"], r["xml"], r["steps"], r["words"], r["version"]) for r in rows],
+    )
+    con.commit()
+    return len(rows)
+
+
+@_reading
+def melodies_unindexed(con: sqlite3.Connection, version: str) -> list[dict[str, str]]:
+    """The figures read into MusicXML whose ref has no melody at
+    ``version``, once a ref: ``{ref, xml}``. A scan of the figure chunks,
+    a third of a second at 161,739 of them (2026-12-13)."""
+    rows = con.execute(
+        "SELECT json_extract(c.data, '$.ref') AS ref,"
+        " json_extract(c.data, '$.notation.xml') AS xml FROM chunks c"
+        " WHERE c.kind = 'figure' AND instr(c.data, '\"notation\"')"
+        " AND json_extract(c.data, '$.notation.xml') IS NOT NULL"
+        " AND json_extract(c.data, '$.ref') IS NOT NULL"
+        " AND NOT EXISTS (SELECT 1 FROM melodies m"
+        "  WHERE m.ref = json_extract(c.data, '$.ref') AND m.version = ?)"
+        " GROUP BY ref",
+        (version,),
+    ).fetchall()
+    return [{"ref": str(r["ref"]), "xml": str(r["xml"])} for r in rows]
+
+
+@_guards("chunk", lambda: None)
+@_reading
+def melody_of_figure(con: sqlite3.Connection, chunk_id: int) -> dict[str, Any] | None:
+    """A figure chunk's ref and its melody's steps (``steps`` None when it
+    has none), or None when the chunk is not a figure."""
+    row = con.execute(
+        "SELECT json_extract(data, '$.ref') FROM chunks"
+        " WHERE id = ? AND kind = 'figure'",
+        (chunk_id,),
+    ).fetchone()
+    if row is None or not row[0]:
+        return None
+    ref = str(row[0])
+    got = con.execute("SELECT steps FROM melodies WHERE ref = ?", (ref,)).fetchone()
+    return {"ref": ref, "steps": got[0] if got else None}
+
+
+@_scrubbed
+@_reading
+def melody_candidates(
+    con: sqlite3.Connection,
+    words: list[str],
+    *,
+    limit: int = 50,
+    skip_ref: str | None = None,
+) -> list[dict[str, Any]]:
+    """The melodies whose words best match any of ``words`` (BM25), up to
+    ``limit`` refs, each in every live figure chunk that shows it:
+    ``{ref, steps, rank, chunk_id, doc_id, caption}``, best first. A word
+    melody.words would not write is refused, and the match expression is
+    built here (CLAUDE.md, "Retrieval design")."""
+    if not words:
+        return []
+    bad = [w for w in words if not _WORD.fullmatch(w)]
+    if bad:
+        raise ValueError(f"not a melody word: {bad[0]!r}")
+    expr = " OR ".join(f'"{w}"' for w in dict.fromkeys(words))
+    found = con.execute(
+        "SELECT m.ref, m.steps FROM melodies_fts f JOIN melodies m ON m.id = f.rowid"
+        " WHERE melodies_fts MATCH ? AND m.ref IS NOT ? ORDER BY bm25(melodies_fts)"
+        " LIMIT ?",
+        (expr, skip_ref, limit),
+    ).fetchall()
+    out: list[dict[str, Any]] = []
+    for rank, (ref, steps) in enumerate(found):
+        if not _REF.fullmatch(str(ref)):
+            continue
+        # the chunk's text holds `figure:<ref>`, one token of the chunk index
+        for c in con.execute(
+            "SELECT c.id, c.doc_id, json_extract(c.data, '$.caption') FROM chunks c"
+            " JOIN documents d ON d.id = c.doc_id"
+            " WHERE c.id IN (SELECT rowid FROM chunks_fts WHERE chunks_fts MATCH ?)"
+            " AND c.kind = 'figure' AND json_extract(c.data, '$.ref') = ?"
+            f" AND {live('d')}"
+            " ORDER BY c.id",
+            (f'"{ref}"', ref),
+        ):
+            out.append(
+                {
+                    "ref": ref,
+                    "steps": steps,
+                    "rank": rank,
+                    "chunk_id": int(c[0]),
+                    "doc_id": int(c[1]),
+                    "caption": str(c[2] or ""),
+                }
+            )
+    return out

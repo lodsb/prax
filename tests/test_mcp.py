@@ -42,6 +42,7 @@ EXPECTED_TOOLS = {
     "context",
     "documents",
     "maths",
+    "melody",
     "sync_project",
     "about",
     "update_section",

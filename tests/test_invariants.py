@@ -185,11 +185,24 @@ def test_the_mcp_server_is_a_thin_proxy() -> None:
 STORE_MAY_STAND_ON = (
     "prax.config",
     "prax.errors",
-    "prax.packs",  # the manifests: data (docs/packs.md)
+    "prax.packs",  # the manifests: data (docs/packs.md), not a pack's code
     "prax.text",
     "prax.ml",
     "prax.graph.ontology",
 )
+
+
+def _below_store(name: str) -> bool:
+    """Whether an imported name is below the store. A pack's manifest is;
+    a module of a pack's code (``prax.packs.music.tunes``) stands on the
+    store, so the store reaches it inside a function, as a call up."""
+    parts = name.split(".")
+    code = (
+        parts[:2] == ["prax", "packs"]
+        and len(parts) >= 4
+        and (SRC / "packs" / parts[2] / f"{parts[3]}.py").exists()
+    )
+    return not code and name.startswith(STORE_MAY_STAND_ON)
 
 
 def test_the_store_stands_only_on_what_is_below_it() -> None:
@@ -214,9 +227,7 @@ def test_the_store_stands_only_on_what_is_below_it() -> None:
             elif isinstance(node, ast.Import):
                 names = [a.name for a in node.names if a.name.startswith("prax.")]
             for name in names:
-                if not name.startswith(STORE_MAY_STAND_ON) and not name.startswith(
-                    "prax.store"
-                ):
+                if not _below_store(name) and not name.startswith("prax.store"):
                     reaching.append(f"{path.relative_to(SRC)}:{node.lineno} {name}")
     assert not reaching, "the store imports upward at the top: " + "; ".join(reaching)
 
@@ -243,7 +254,7 @@ def test_an_import_inside_a_store_function_is_a_call_up() -> None:
                 else:
                     names = [f"{node.module}.{a.name}" for a in node.names]
                 for name in names:
-                    if name.startswith((*STORE_MAY_STAND_ON, "prax.store")):
+                    if _below_store(name) or name.startswith("prax.store"):
                         hiding.append(f"{path.relative_to(SRC)}:{node.lineno} {name}")
     assert not hiding, "an import below the store, inside a function: " + "; ".join(
         hiding

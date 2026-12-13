@@ -25,6 +25,7 @@ XML = """<?xml version="1.0"?><score-partwise><part id="P1"><measure number="1">
 <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration></note>
 <note><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration></note>
 <note><pitch><step>E</step><octave>4</octave></pitch><duration>2</duration></note>
+<note><pitch><step>G</step><octave>4</octave></pitch><duration>2</duration></note>
 </measure></part></score-partwise>"""
 OTHER = XML.replace("<step>E</step>", "<step>G</step>")
 
@@ -124,10 +125,17 @@ def test_a_figure_is_read_filed_and_not_handed_out_again(
     }
     read, failed = marks["Example 1"], marks["Example 2"]
     assert marks["The composer in 1910"] is None
-    assert read["v"] == notation.VERSION and read["notes"] == 3
-    assert read["agree"] == pytest.approx(0.67, abs=0.01)  # C D E against C D G
+    assert read["v"] == notation.VERSION and read["notes"] == 4
+    assert read["agree"] == pytest.approx(0.75)  # C D E G against C D G G
     assert store.archive_path(read["xml"]).read_text() == XML
     assert failed["failed"] == "homr found no staff" and "xml" not in failed
+    # its melody is indexed (plan item AZ 3): C D E G, three steps
+    (fig,) = [
+        c["chunk_id"]
+        for c in store.list_chunks(con, doc)
+        if c["kind"] == "figure" and (c["data"].get("notation") or {}).get("xml")
+    ]
+    assert store.melody_of_figure(con, fig)["steps"] == "4:0 4:1 6:0"  # type: ignore[index]
     assert client.get("/work/notation").json()["items"] == []
 
 

@@ -36,6 +36,7 @@ from . import (
     graph,
     importing,
     maths,
+    music,
     pages,
     passes,
     places,
@@ -426,6 +427,7 @@ for _router in (
     admin,
     wall,
     maths,
+    music,
     places,
 ):
     app.include_router(_router.router)

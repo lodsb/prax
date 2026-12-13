@@ -982,6 +982,27 @@ def capture_urls(urls: list[str], domains: list[str] | None = None) -> dict[str,
 
 
 @mcp.tool()
+def melody(
+    figure: int | None = None, intervals: str | None = None, limit: int = 10
+) -> dict[str, Any]:
+    """Figures of music notation by their tune, in any key and at any speed:
+    like a figure (``figure``, a figure chunk's id from a search hit), or
+    holding a run of ``intervals`` in quarter tones, signed and separated by
+    commas (``4,3,3`` rises a whole tone, then two three-quarter tones: a
+    jins of Rast). Only figures the host has read into notes are searched.
+    Each hit is one picture: its ``figure`` and ``doc``, its caption, and
+    ``score``, 0 to 1, how much of the query's line occurs in it; ``also``
+    lists other documents that print the same picture. No reader writes a
+    quarter tone yet, so a maqam's figure holds its Western rounding."""
+    params: dict[str, Any] = {"limit": limit}
+    if figure is not None:
+        params["figure"] = figure
+    if intervals is not None:
+        params["intervals"] = intervals
+    return _answer(lambda: door().get_json("/melody", params=params))
+
+
+@mcp.tool()
 def references(doc_id: int, limit: int = 50, offset: int = 0) -> dict[str, Any]:
     """A paper's reference list, an entry each in order: its number,
     title, authors, year, DOI or arXiv id as printed, and either

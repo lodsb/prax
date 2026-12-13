@@ -132,17 +132,51 @@ def words(found: Sequence[Step], sizes: Sequence[int] = SIZES) -> list[str]:
     return out
 
 
+def encode(found: Sequence[Step]) -> str:
+    """Steps as a line a store keeps (``4:0 -2:1``), for ``align`` later."""
+    return " ".join(f"{q}:{r}" for q, r in found)
+
+
+def decode(line: str) -> list[Step]:
+    """The steps ``encode`` wrote."""
+    out: list[Step] = []
+    for part in line.split():
+        q, _, r = part.partition(":")
+        out.append((int(q), int(r or 0)))
+    return out
+
+
+def parse_intervals(line: str) -> list[Step]:
+    """A person's run of intervals in quarter tones, signed, separated by
+    commas or spaces (``4,3,3``: a jins of Rast, up), as steps with no
+    rhythm. Anything else is refused."""
+    parts = line.replace(",", " ").split()
+    try:
+        found = [(int(p), 0) for p in parts]
+    except ValueError as exc:
+        raise ValueError(
+            f"intervals are whole numbers of quarter tones, signed: {line!r}"
+        ) from exc
+    if any(abs(q) > MAX_STEP for q, _ in found):
+        raise ValueError(f"an interval past {MAX_STEP} quarter tones: {line!r}")
+    return found
+
+
 def text(notes: Iterable[Note]) -> str:
-    """The line of words a figure's chunk carries for the index."""
+    """The notes' words as one line, as the index keeps them (``tunes``)."""
     return " ".join(words(steps(notes)))
 
 
-def align(query: Sequence[Step], target: Sequence[Step]) -> float:
+def align(
+    query: Sequence[Step], target: Sequence[Step], *, rhythm: bool = True
+) -> float:
     """How well the query's steps occur in the target, 0 to 1: a local
     alignment (Smith-Waterman) of the intervals, a match 2, a near interval
     (a quarter or a half step off) 1 less a mismatch, a gap 1.5, divided by
     what the query would score against itself. A note misread spoils two
-    neighbouring intervals, which this forgives where a token cannot."""
+    neighbouring intervals, which this forgives where a token cannot. A
+    match whose rhythm differs scores 0.5 less, unless ``rhythm`` is off
+    (a query of intervals alone)."""
     if not query or not target:
         return 0.0
     best = 0.0
@@ -152,7 +186,7 @@ def align(query: Sequence[Step], target: Sequence[Step]) -> float:
         for j, (t, rt) in enumerate(target, 1):
             d = abs(q - t)
             s = 2.0 if d == 0 else 0.5 if d <= 2 else -1.0
-            if d == 0 and rq != rt:
+            if d == 0 and rhythm and rq != rt:
                 s -= 0.5
             row[j] = max(0.0, prev[j - 1] + s, prev[j] - 1.5, row[j - 1] - 1.5)
             best = max(best, row[j])
