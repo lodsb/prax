@@ -21,3 +21,65 @@ own_words:
 # notation (the rest a collage, a table, a miniature, function symbols).
 notation_words: [staff notation, musical notation, music notation, treble clef,
   bass clef, stave, sheet music, musical score, staff lines, notes on a staff]
+
+# maqamat: the maqamat a title may name (plan item AZ 3, ``pieces``), each
+# by the name its fact is written under ("maqam Bayati", a musical_mode)
+# with the spellings texts print it in: transliterations (Arabic, French,
+# Turkish, matched as whole words with their accents and apostrophes
+# folded away) and the Arabic script (matched with or without the article,
+# its letter forms folded: ی ي ى, ک ك گ, ة ه ہ). A compound name (Hijaz
+# Kar) is matched before its parts. Add a maqam or a spelling here.
+maqamat:
+  Rast: [rast, راست, رست]
+  Bayati: [bayati, bayyati, beyati, bayat, بياتي, بيات]
+  Sikah: [sikah, sika, sigah, segah, sikkah, سيكاه, سيكا]
+  Huzam: [huzam, houzam, huzzam, هزام]
+  Saba: [saba, صبا]
+  Saba Zamzam: [saba zamzam, saba zamzamah, صبا زمزم, صبا زمزمه]
+  Hijaz: [hijaz, hidjaz, hejaz, hicaz, higaz, حجاز]
+  Hijaz Kar: [hijaz kar, hijazkar, hicazkar, hidjaz kar, حجاز كار, حجازكار]
+  Hijaz Kar Kurd: [hijaz kar kurd, kurdili hicazkar, حجاز كار كرد]
+  Shahnaz: [shahnaz, shehnaz, sehnaz, شهناز]
+  Nahawand: [nahawand, nahavand, nihavend, nahawend, نهاوند]
+  Nahawand Murassa: [nahawand murassa, nahawand mourassaa, نهاوند مرصع]
+  Kurd: [kurd, kurdi, kord, كرد, كردي]
+  Ajam: [ajam, adjam, acem, عجم]
+  Ajam Murassa: [ajam murassa, ajam mourassaa, عجم مرصع]
+  Nikriz: [nikriz, nakriz, نكريز]
+  Nawa Athar: [nawa athar, nawathar, neveser, نوا اثر, نوى اثر]
+  Athar Kurd: [athar kurd, athar kord, اثر كرد]
+  Suznak: [suznak, suzinak, souznak, سوزناك]
+  Iraq: [iraq, irak, عراق]
+  Husayni: [husayni, husseini, hussaini, huseyni, husaini, حسيني]
+  Ushshaq: [ushshaq, ushaq, ussak, uşşak, عشاق]
+  Jiharkah: [jiharkah, jaharkah, jiharka, جهاركاه, جهار كاه]
+  Farahfaza: [farahfaza, ferahfeza, فرحفزا]
+  Sultani Yakah: [sultani yakah, sultani yagah, sultaniyegah, سلطاني يكاه]
+  Muhayyar: [muhayyar, mhayar, muhayyer, محير]
+  Muhayyar Kurd: [muhayyar kurd, mhayar kord, محير كرد]
+  Awj: [awj, ouj, evic, eviç, اوج]
+  Awj Ara: [awj ara, evcara, اوج ارا]
+  Rahat al-Arwah: [rahat al arwah, rahat el arwah, راحة الارواح]
+  Qarjighar: [qarjighar, karcigar, قارجغار]
+  Mahur: [mahur, mahour, ماهور]
+  Sazkar: [sazkar, سازكار]
+  Yakah: [yakah, yegah, يكاه]
+  Lami: [lami, لامي]
+  Zanjaran: [zanjaran, زنجران]
+  Bastanikar: [bastanikar, بستنكار]
+  Isfahan: [isfahan, esfahan, اصفهان]
+  Dalanshin: [dalanshin, دلنشين]
+
+# title_words: what a piece's title puts before its maqam. ``mode`` is the
+# word for the maqam itself ("Sama'i maqam Rast"); ``form`` names what kind
+# of piece it is, and a line with one before a maqam's name is a title
+# ("Mowachaha maqam Bayati", "مقدمة موسيقية من نغم السوزناك"). A line of
+# four words at most whose second is a maqam's name is a title too, its
+# first the form however a reading spelled it ("Sama'i Iraq").
+title_words:
+  mode: [maqam, makam, maqām, mode, مقام, نغم, نغمة]
+  form: [samai, semai, semaisi, sama'i, bashraf, bashrav, bechraw, pesrev,
+    peşrev, longa, lunga, muwashshah, muwashah, mowachaha, mowachah,
+    muwashaha, dulab, doulab, taqsim, taksim, tahmila, sirto, intro,
+    prelude, music, سماعي, بشرف, بشرو, لونغا, لونجا, موشح, موشحة, دولاب, تقسيم,
+    تقاسيم, تحميلة, مقدمة, معزوفة, موسيقى, سيرتو]

@@ -162,6 +162,9 @@ class DocumentMeta(TypedDict, total=False):
     quality: dict[str, Any]  # what the checks of the text found (parsers.quality)
     profile: dict[str, Any]  # a PDF original's profile, by its hash (quality.assess)
     markup: dict[str, Any]  # the schema.org pass: hash, facts, type, genre
+    pieces: dict[
+        str, Any
+    ]  # the titles pass (music pack's pieces): v, text, read, titles
     references: dict[str, Any]  # the references pass: entries, links
     private: dict[str, Any]  # the rules' cues for "personal?" (stage V)
     sensitivity: dict[str, Any]  # a decision: state, by, at; a group's adds run, before

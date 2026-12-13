@@ -624,6 +624,37 @@ def chunks_to_mark(
     ]
 
 
+def marked_documents(
+    con: sqlite3.Connection, *, kind: str, key: str, has: str, stamp: str
+) -> list[dict[str, Any]]:
+    """The live documents with a chunk of ``kind`` whose pack mark
+    ``data.<key>`` holds ``has`` (the notation mark's ``xml``: a figure
+    read into MusicXML), and those a pass stamped before
+    (``meta.<stamp>``), which may hold none now: ``{doc_id, text_hash,
+    meta, marked}``, ``marked`` how many such chunks, by document id.
+    0.4 s over 161,739 figures (2026-12-13)."""
+    if key not in packs.chunk_mark_keys():
+        raise ValueError(f"no pack marks chunks under {key!r}")
+    rows = con.execute(
+        "SELECT d.id, d.text_hash, d.meta, coalesce(m.n, 0) AS n FROM documents d"
+        " LEFT JOIN (SELECT doc_id, count(*) AS n FROM chunks WHERE kind = ?"
+        "  AND json_extract(data, ?) IS NOT NULL GROUP BY doc_id) m"
+        " ON m.doc_id = d.id"
+        f" WHERE (m.n IS NOT NULL OR json_extract(d.meta, ?) IS NOT NULL)"
+        f" AND {live('d')} ORDER BY d.id",
+        (kind, f"$.{key}.{has}", f"$.{stamp}"),
+    ).fetchall()
+    return [
+        {
+            "doc_id": r["id"],
+            "text_hash": r["text_hash"],
+            "meta": json.loads(r["meta"]) if r["meta"] else {},
+            "marked": r["n"],
+        }
+        for r in rows
+    ]
+
+
 def _marks(data: str | None) -> dict[str, Any]:
     """What packs keep on a chunk (``packs.chunk_mark_keys``)."""
     if not data:

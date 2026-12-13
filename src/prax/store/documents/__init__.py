@@ -289,6 +289,7 @@ from .reads import (  # noqa: F401
     language_split,
     list_chunks,
     list_documents,
+    marked_documents,
     meta_index,
     newest_document,
     previous_capture,

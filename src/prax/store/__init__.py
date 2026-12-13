@@ -266,6 +266,7 @@ from .documents import (  # noqa: F401
     live_captures_of,
     live_photo_clip,
     mark_suspected,
+    marked_documents,
     media_counts,
     media_groups,
     media_members,

@@ -141,6 +141,7 @@ PASSES = (
     "facegroups",
     "versions",
     "melodies",
+    "pieces",
 )
 # a pass only when named: the nightly has no reason to
 ON_REQUEST = ("rechunk", "rejudge", "vectors")
@@ -1110,6 +1111,18 @@ def _melodies(con: sqlite3.Connection, job: Job) -> dict[str, Any]:
     return tunes.backfill(con)
 
 
+def _pieces(con: sqlite3.Connection, job: Job) -> dict[str, Any]:
+    """The maqam each piece a book of notation prints is in, read from its
+    title (``prax.packs.music.pieces.backfill``, plan item AZ 3): a
+    ``musical_work in_mode musical_mode`` fact a title, producer
+    ``titles``, in the documents with a read figure whose domains name
+    music. No model; a document is read again when its text, its count of
+    read figures or the reading's version changed."""
+    from prax.packs.music import pieces
+
+    return pieces.backfill(con)
+
+
 def _facegroups(con: sqlite3.Connection, job: Job) -> dict[str, Any]:
     """The faces that are probably one person, grouped again by density
     over the face vectors (``prax.ml.clusters``, HDBSCAN over each face's
@@ -1172,6 +1185,7 @@ _RUN = {
     "facegroups": _facegroups,
     "versions": _versions,
     "melodies": _melodies,
+    "pieces": _pieces,
 }
 
 

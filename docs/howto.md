@@ -1325,6 +1325,14 @@ a longer run of intervals is refused.
   `melodies` pass of `prax maintain` indexes the readings filed before,
   and all of them again after a change of `melody.VERSION`. It also
   forgets the melodies no figure holds a reading of any more.
+- **Which maqam.** A book of notation prints a piece's title above its
+  staves, and the title names the maqam: "Sama'i Saba", "Mowachaha
+  maqam Rast", "مقدمة موسيقية من نغم السوزناك". The `pieces` pass of
+  `prax maintain` reads those titles and states the piece `in_mode` the
+  maqam, sourced to the book, so `traverse("maqam Saba")` reaches the
+  pieces in it. The names and their spellings are the music lexicon's
+  `maqamat`; the words a title puts before them are its `title_words`.
+  Add a spelling there when a book prints one the pass misses.
 - **Quarter tones.** No reader writes them yet, so a maqam's figure is
   indexed in its Western rounding. A query's quarter-tone note is searched
   as written and a quarter tone up and down (`melody.turns`): `4,3,3`
@@ -2784,6 +2792,8 @@ by `prax maintain` on request:
 | `events` | photos taken close together found again as candidate events for the Review page (`store.find_event_candidates`); what a person decided is kept. `events` in prax.yaml (3k) sets the gap and the least group |
 | `versions` | pairs of live documents of one title (or one arXiv id) whose texts share at least a tenth of their runs of five words, for the Review page's versions tab (`store.find_versions`): versions of one work, one text twice, or different. A pair is measured again only when a text changed; an answer is kept |
 | `facegroups` | the faces that are probably one person, grouped by density over the face vectors (`prax.ml.clusters`, HDBSCAN) for the Review page's face groups tab; a group keeps its id while its faces change. `faces.groups` in prax.yaml: `neighbours` (15), `min_size` (3), `min_samples` (3), `floor` (0.3). The "who is this?" tab is no pass: it matches the open faces against the named ones on request, with `faces.match`: `neighbours` (5, the named faces that vote), `line` (0.45, the least cosine similarity offered) and `margin` (0.05, how much nearer than anyone else) |
+| `melodies` | the melodies of the figures read into MusicXML that have none at the current `melody.VERSION`, and the melodies no figure holds a reading of any more forgotten (`prax.packs.music.tunes.backfill`) |
+| `pieces` | the maqam each piece a book of notation prints is in, from its title above a read figure: `musical_work in_mode musical_mode`, `EXTRACTED` with producer `titles` and the title line as the quote (`prax.packs.music.pieces`), in the documents whose domains name music; stamped in `meta.pieces` |
 | `rechunk` (only with `--rechunk`) | every chunk rebuilt from its text artifact, after a change to the chunker (3c). The nightly has no reason to |
 | `rejudge` (only when named) | the corpus's rulings on which names are the library's word, asked again under the current test |
 | `vectors` (only when named) | both vector deltas merged and the chunk index rid of vectors of chunks that are gone, rebuilt when they are a tenth of it (`compact_vectors`) |
