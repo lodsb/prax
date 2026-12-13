@@ -30,17 +30,38 @@ import json
 import shlex
 import shutil
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from prax import config
 from prax.host.roles import Role
 
 SIGNAL = "TERM"  # what a server is asked to stop with: it exits cleanly on it
 
+_T = TypeVar("_T")
+_HELD: dict[str, Any] = {}  # each setting's last answer from a prax.yaml that read
+
+
+def _held(key: str, read: Callable[[], _T]) -> _T:
+    """A setting the supervisor reads while its roles run, or its last
+    answer when prax.yaml no longer reads (a section newer than the
+    supervisor, a YAML slip mid-edit). A fault here reached a keeper
+    that ends its child (``up._keep_guarded``): a healthy server stopped
+    for a typo. It is raised only when there was never an answer; the
+    supervisor says the file is broken where it builds the roles."""
+    try:
+        got = read()
+    except Exception:  # ConfigError, a YAMLError, a decode: any fault of the file
+        if key in _HELD:
+            return _HELD[key]  # type: ignore[no-any-return]
+        raise
+    _HELD[key] = got
+    return got
+
 
 def wanted() -> bool:
-    return config.flag("host.broker", "PRAX_BROKER", False)
+    return _held("broker", lambda: config.flag("host.broker", "PRAX_BROKER", False))
 
 
 STATUS_TIMEOUT_S = 10.0
@@ -48,7 +69,7 @@ STATUS_TIMEOUT_S = 10.0
 
 def command() -> list[str] | None:
     """The ``gpu`` command as an argv prefix, or None when there is none."""
-    own = config.setting("host.broker_command", None, None)
+    own = _held("command", lambda: config.setting("host.broker_command", None, None))
     if own:
         words = shlex.split(str(own))
         return [str(Path(words[0]).expanduser()), *words[1:]]
@@ -64,7 +85,9 @@ def available() -> bool:
 
 
 def priority() -> str:
-    return str(config.setting("host.broker_priority", None, "batch"))
+    return str(
+        _held("priority", lambda: config.setting("host.broker_priority", None, "batch"))
+    )
 
 
 RANKS = ("background", "batch", "interactive", "person")  # gpulease's, lowest first

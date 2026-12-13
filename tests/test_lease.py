@@ -365,3 +365,42 @@ def test_a_role_that_answers_soon_after_its_grant_no_longer_waits(
         up.stop(data_dir, wait=20)
         thread.join(timeout=10)
         srv.shutdown()
+
+
+def test_a_prax_yaml_broken_mid_run_leaves_a_leased_role_running(
+    data_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A prax.yaml that stops reading while a card role runs under its
+    lease keeps the lease's last settings: the keeper reads its priority
+    every few seconds, and a fault there ended a healthy server (the
+    review of 2026-12-13)."""
+    data_dir.mkdir(parents=True, exist_ok=True)
+    yaml_file = data_dir / config.CONFIG_NAME
+    yaml_file.write_text("host: {broker_priority: batch}\n", encoding="utf-8")
+    mark, argv = child(tmp_path, "server", 60)
+    monkeypatch.setattr(up.Supervisor, "_leased_argv", lambda self, role: list(argv))
+    monkeypatch.setattr(lease, "waiting", lambda pid: (False, []))
+    asked: list[str] = []
+    monkeypatch.setattr(lease, "set_priority", lambda pid, n: asked.append(n) or True)
+    monkeypatch.setattr(up, "LEASE_SECONDS", 0.05)
+    said: list[str] = []
+    sup = up.Supervisor(
+        [up.Role("llama-server", argv)], data_dir=data_dir, say=said.append, tick=0.05
+    )
+    thread = threading.Thread(target=sup.run, daemon=True)
+    thread.start()
+    try:
+        wait_for(lambda: runs_of(mark) == 1)
+        proc = sup.procs["llama-server"]
+        for broken in ("music: {homr: x}\n", "host: {broker_priority: [\n"):
+            yaml_file.write_text(broken, encoding="utf-8")
+            sup.asking.add("llama-server")  # its priority is read again
+            wait_for(lambda: "interactive" in asked)
+            asked.clear()
+            sup.asking.discard("llama-server")
+            time.sleep(0.3)
+            assert proc.poll() is None and runs_of(mark) == 1
+        assert not [line for line in said if "keeper failed" in line]
+    finally:
+        assert up.stop(data_dir, wait=20)
+        thread.join(timeout=10)
