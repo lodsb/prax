@@ -1299,7 +1299,20 @@ that on its own.
   line has, and `agree`, 0 to 1. Audiveris is optional: without it there
   is no `agree`.
 - **A figure homr cannot read** keeps `failed` and is not asked for
-  again.
+  again. Only the figure's own fault fails it: homr saying it found no
+  staff, or a reading that crashes on that figure. A fault of homr or the
+  machine (a crash, a timeout, a figure not fetched) is tried again, three
+  times at most; a batch whose every figure meets one marks nothing and
+  stops the worker, so a broken homr fails no figure.
+- **Asking again.** An administrator hands the figures that failed with
+  given words out again:
+
+      curl -X POST -H "Authorization: Bearer $PRAX_TOKEN" \
+        -H 'Content-Type: application/json' \
+        -d '{"failed": "homr found no staff"}' http://localhost:8000/notation/retry
+
+  It answers how many it queued. Before 2026-12-13, any fault of homr was
+  marked "homr found no staff".
 - **When it is read again.** Bump `notation.VERSION` and every notation
   figure is read again. A rechunk or a re-read keeps the mark on the
   figure with the same picture. The MusicXML of an unchanged figure lands

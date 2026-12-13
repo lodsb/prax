@@ -291,3 +291,29 @@ def test_a_reader_command_keeps_its_paths(
     raw: object, posix: bool, argv: list[str] | None
 ) -> None:
     assert config.split_command(raw, posix=posix) == argv
+
+
+def test_failed_figures_are_handed_out_again_when_asked(
+    client: TestClient,
+    con: sqlite3.Connection,
+    readers: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An administrator puts figures failed with given words back in the
+    queue (``POST /notation/retry``): before 2026-12-13 any fault of homr
+    was marked "found no staff"."""
+    doc = _lesson(con)
+    door = worker.Door("http://testserver", client=client, name="test-worker")
+    assert notation.REGISTERED["notation"].run(Pass(door=door)) is not None
+    assert client.get("/work/notation").json()["items"] == []
+    monkeypatch.setenv("PRAX_PACKS", "music")
+    got = client.post("/notation/retry", json={"failed": "homr found"})
+    assert got.json() == {"queued": 1}
+    mark = _marks(con, doc)["Example 2"]
+    assert mark is not None and "v" not in mark and mark["sha"]
+    assert mark["fault"] == "asked again: homr found no staff"
+    (item,) = client.get("/work/notation").json()["items"]
+    assert store.get_chunk(con, item["chunk_id"])["doc_id"] == doc  # type: ignore[index]
+    assert client.post("/notation/retry", json={"failed": " "}).status_code == 400
+    monkeypatch.setenv("PRAX_PACKS", "maths")
+    assert client.post("/notation/retry", json={"failed": "x"}).status_code == 404

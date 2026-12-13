@@ -320,6 +320,7 @@ from .documents import (  # noqa: F401
     request_reading,
     request_readings,
     retire_document,
+    retry_chunk_marks,
     sections_needed,
     select_documents,
     select_for_reading,

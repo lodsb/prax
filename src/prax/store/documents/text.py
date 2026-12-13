@@ -540,6 +540,35 @@ def set_chunk_marks(
 
 
 @_serialized
+def retry_chunk_marks(con: sqlite3.Connection, *, key: str, failed: str) -> int:
+    """Put a pack's failed marks back in its queue: each chunk of the mark's
+    kind whose ``data.<key>.failed`` begins with ``failed`` keeps its
+    ``sha`` and its reader, loses its version, so ``chunks_to_mark`` hands
+    it out again, and says what it failed with as ``fault``. A person's
+    call (the notation step failed figures for any fault of homr before
+    2026-12-13); returns how many."""
+    if not failed.strip():
+        raise ValueError("say which failures to try again")
+    kind = packs.chunk_mark(key).kind
+    rows = con.execute(
+        "SELECT id, data FROM chunks WHERE kind = ?"
+        " AND substr(json_extract(data, ?), 1, ?) = ?",
+        (kind, f"$.{key}.failed", len(failed), failed),
+    ).fetchall()
+    for r in rows:
+        data = json.loads(r["data"])
+        old = data[key]
+        data[key] = {k: old[k] for k in ("sha", "reader") if old.get(k) is not None} | {
+            "fault": f"asked again: {old['failed']}"[:200]
+        }
+        con.execute(
+            "UPDATE chunks SET data = ? WHERE id = ?", (json.dumps(data), r["id"])
+        )
+    con.commit()
+    return len(rows)
+
+
+@_serialized
 def set_reference_links(
     con: sqlite3.Connection, doc_id: int, links: list[dict[str, Any]]
 ) -> int:

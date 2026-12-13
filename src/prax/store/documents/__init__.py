@@ -340,6 +340,7 @@ from .text import (  # noqa: F401
     reference_chunks,
     register,
     register_references,
+    retry_chunk_marks,
     set_chunk_marks,
     set_reference_links,
     set_text_source,
