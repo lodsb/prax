@@ -18,6 +18,7 @@ a child process (``music.homr``, the command of an environment of its own).
 Audiveris runs on the figure scaled 2.5 times on a white A4 page at 300 dpi
 (``music.audiveris``, optional), because it reads a whole page and fails on
 a crop. Both run on the CPU: homr about 4 s a figure, Audiveris about 13 s.
+Four figures are read at once (``at_once``), twice as fast as one by one.
 
 **The door.** It files the MusicXML in the archive by its sha256, indexes
 the figure's melody (``tunes``, plan item AZ 3) and keeps the mark as the
@@ -36,11 +37,13 @@ from __future__ import annotations
 import difflib
 import hashlib
 import io
+import os
 import shlex
 import subprocess
 import tempfile
 import time
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, TypedDict
 
@@ -52,8 +55,10 @@ from prax.steps.base import HandOut, Pass, Step, TakeIn
 from . import melody
 
 VERSION = 1
-BATCH = 4  # figures a batch: about a minute with both readers, which every
-# other step of the worker waits through (it runs them one after another)
+BATCH = 12  # figures a batch: about a minute with both readers, 4 at a time,
+# which every other step of the worker waits through (it runs them in turn)
+AT_ONCE = 4  # figures read at once, at most half the cores: 8 figures took
+# 95 s one by one, 44 s 4 at a time and 41 s 8 at a time (2026-12-13)
 READER = "homr"
 TIMEOUT_S = 300.0  # one reader on one figure
 
@@ -105,6 +110,12 @@ def homr() -> list[str]:
 def audiveris() -> list[str] | None:
     cmd = _command(config.setting("music.audiveris", "PRAX_MUSIC_AUDIVERIS"))
     return cmd if cmd and Path(cmd[0]).exists() else None
+
+
+def at_once() -> int:
+    """How many figures this worker reads at once: ``AT_ONCE``, or half its
+    cores where that is fewer (each reading is a JVM and a model)."""
+    return max(1, min(AT_ONCE, (os.cpu_count() or 2) // 2))
 
 
 def _timeout() -> float:
@@ -274,6 +285,7 @@ class Notation(Step):
             return None
         t0 = time.monotonic()
         results = []
+        fetched = []
         for it in items:
             try:
                 data = p.door.get_bytes(f"/doc/{it['doc_id']}/figure/{it['ref']}")
@@ -290,7 +302,14 @@ class Notation(Step):
                     }
                 )
                 continue
-            results.append({"chunk_id": it["chunk_id"], "mark": read_one(it, data)})
+            fetched.append((it, data))
+        # each reading is child processes in a directory of its own
+        with ThreadPoolExecutor(at_once()) as pool:
+            marks = list(pool.map(lambda f: read_one(*f), fetched))
+        results += [
+            {"chunk_id": it["chunk_id"], "mark": m}
+            for (it, _), m in zip(fetched, marks, strict=True)
+        ]
         rep = p.post(self.name, {"results": results})
         return (
             f"{rep.get('applied', 0)} figures of notation read, {rep.get('failed', 0)}"

@@ -156,3 +156,11 @@ def test_a_figure_goes_on_an_a4_page_for_audiveris() -> None:
     assert (
         page.getpixel((notation.PAGE[0] - notation.MARGIN + 2, notation.MARGIN)) == 255
     )
+
+
+def test_a_worker_reads_at_most_half_its_cores_at_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for cores, at_once in ((16, notation.AT_ONCE), (4, 2), (1, 1), (None, 1)):
+        monkeypatch.setattr(notation.os, "cpu_count", lambda c=cores: c)
+        assert notation.at_once() == at_once
