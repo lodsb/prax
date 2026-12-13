@@ -499,8 +499,11 @@ class Supervisor:
                     f"{role.name}: its keeper failed: {type(exc).__name__}: {exc}"
                     f"{hint}; again in {KEEPER_RETRY:.0f} s"
                 )
+                # each on its own: a child that would not end still leaves
+                # the role shown down (the review of 2026-12-13)
                 with contextlib.suppress(Exception):
                     self._end_running(role.name)
+                with contextlib.suppress(Exception):
                     self._set(role.name, state="down", pid=None, next=None)
                 self.stopping.wait(KEEPER_RETRY)
 

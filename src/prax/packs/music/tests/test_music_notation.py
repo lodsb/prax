@@ -10,6 +10,7 @@ import io
 import sqlite3
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -68,8 +69,8 @@ def _fake(path: Path, body: str) -> str:
 
 @pytest.fixture()
 def readers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """homr writes XML beside a figure, except the smudge's (``cmp``);
-    Audiveris exports OTHER as an .mxl."""
+    """homr writes XML beside a figure, except the smudge's, where it says
+    it found no staff, as homr does; Audiveris exports OTHER as an .mxl."""
     (tmp_path / "x.musicxml").write_text(XML)
     mxl = tmp_path / "page.mxl"
     import zipfile
@@ -82,7 +83,8 @@ def readers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         tmp_path / "homr.py",
         "image = Path(sys.argv[1])\n"
         f"if image.read_bytes() == Path({smudge!r}).read_bytes():\n"
-        "    sys.exit(1)\n"
+        "    print('No staffs found on any page', file=sys.stderr)\n"
+        "    sys.exit(2)\n"
         f"shutil.copy({xml!r}, image.with_suffix('.musicxml'))\n",
     )
     aud = _fake(
@@ -199,6 +201,76 @@ def test_a_reading_that_fails_loses_only_its_own_figure(
     assert ["OSError: no space" in (m.get("failed") or "") for m in marks].count(
         True
     ) == 1
+
+
+def _marks(con: sqlite3.Connection, doc: int) -> dict[str, dict[str, Any] | None]:
+    return {
+        " ".join(c["data"]["caption"].split()).split(",")[0]: c["data"].get("notation")
+        for c in store.list_chunks(con, doc)
+        if c["kind"] == "figure"
+    }
+
+
+def test_a_fault_of_the_reader_is_tried_again_then_failed(
+    client: TestClient,
+    con: sqlite3.Connection,
+    readers: None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """homr ending without saying why (a crash, an install gone) is not the
+    figure's fault: the figure is handed out again, ``TRIES`` times, and
+    only then failed (the review of 2026-12-13, safety finding 1)."""
+    doc = _lesson(con)
+    smudge, xml = str(tmp_path / "smudge.png"), str(tmp_path / "x.musicxml")
+    crash = _fake(
+        tmp_path / "crash.py",
+        "image = Path(sys.argv[1])\n"
+        f"if image.read_bytes() == Path({smudge!r}).read_bytes():\n"
+        "    print('Killed', file=sys.stderr)\n"
+        "    sys.exit(137)\n"
+        f"shutil.copy({xml!r}, image.with_suffix('.musicxml'))\n",
+    )
+    monkeypatch.setenv("PRAX_MUSIC_HOMR", crash)
+    door = worker.Door("http://testserver", client=client, name="test-worker")
+    said = notation.REGISTERED["notation"].run(Pass(door=door))
+    assert said is not None and "1 to try again" in said
+    mark = _marks(con, doc)["Example 2"]
+    assert mark is not None and mark["tries"] == 1 and "v" not in mark
+    assert "Killed" in mark["fault"]
+    for _ in range(notation.TRIES - 1):
+        work._leases.clear()
+        assert len(client.get("/work/notation").json()["items"]) == 1  # again
+        work._leases.clear()
+        assert notation.REGISTERED["notation"].run(Pass(door=door)) is not None
+    mark = _marks(con, doc)["Example 2"]
+    assert mark is not None and mark["v"] == notation.VERSION
+    assert mark["failed"].startswith(f"{notation.TRIES} tries")
+    work._leases.clear()
+    assert client.get("/work/notation").json()["items"] == []
+
+
+def test_a_broken_reader_marks_nothing(
+    client: TestClient,
+    con: sqlite3.Connection,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every reading of a batch failing for the reader fails the pass and
+    marks no figure: a broken homr stops the worker rather than failing the
+    library's figures one batch after another."""
+    doc = _lesson(con)
+    broken = _fake(
+        tmp_path / "broken.py",
+        "print('ImportError: onnxruntime', file=sys.stderr)\nsys.exit(1)\n",
+    )
+    monkeypatch.setenv("PRAX_MUSIC_HOMR", broken)
+    monkeypatch.delenv("PRAX_MUSIC_AUDIVERIS", raising=False)
+    door = worker.Door("http://testserver", client=client, name="test-worker")
+    with pytest.raises(notation.Transient, match="onnxruntime"):
+        notation.REGISTERED["notation"].run(Pass(door=door))
+    assert all(m is None for m in _marks(con, doc).values())
+    assert len(client.get("/work/notation").json()["items"]) == 2  # leases freed
 
 
 @pytest.mark.parametrize(

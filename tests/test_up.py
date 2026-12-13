@@ -326,6 +326,42 @@ def test_a_role_whose_keeper_fails_is_kept_again(
     assert not thread.is_alive()
 
 
+def test_a_failed_keeper_shows_its_role_down_while_it_waits(
+    data_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Ending the child a failed keeper lost track of may itself raise; the
+    role is shown down all the same until it is kept again (the review of
+    2026-12-13)."""
+    data_dir.mkdir(parents=True, exist_ok=True)
+    mark, argv = child(tmp_path, "door", 60)
+    faults = [config.ConfigError("prax.yaml: unknown section music")]
+
+    def wanted() -> bool:
+        if faults:
+            raise faults.pop()
+        return False
+
+    def end_running(self: up.Supervisor, name: str) -> None:
+        raise OSError("no such process")
+
+    monkeypatch.setattr(up.lease, "wanted", wanted)
+    monkeypatch.setattr(up.Supervisor, "_end_running", end_running)
+    monkeypatch.setattr(up, "KEEPER_RETRY", 30.0)
+    said: list[str] = []
+    sup = up.Supervisor(
+        [up.Role("door", argv)], data_dir=data_dir, say=said.append, tick=0.05
+    )
+    sup._set("door", state="up", pid=12345)  # what it showed before the fault
+    thread = threading.Thread(target=sup.run, daemon=True)
+    thread.start()
+    wait_for(lambda: any("its keeper failed" in line for line in said))
+    wait_for(lambda: _read_status(data_dir)["roles"]["door"]["state"] == "down")
+    assert runs_of(mark) == 0
+    assert up.stop(data_dir, wait=20)
+    thread.join(timeout=10)
+    assert not thread.is_alive()
+
+
 def test_a_role_waits_for_the_one_before_it_to_answer(
     data_dir: Path, tmp_path: Path
 ) -> None:

@@ -32,6 +32,13 @@ MIN_STEPS = min(melody.SIZES)  # a query or a melody shorter has no word
 # (632 steps, 2026-12-13) in 10 ms, the 50 candidates in half a second;
 # 5,000 intervals took 12 s on a reader's route (the review of 12-13)
 MAX_QUERY = 64
+# a typed run of intervals at most: a person types a phrase of 3 to 5, and
+# each quarter tone in it is read three ways, words and alignment rows both
+MAX_TYPED = 16
+# words a query asks the index for at most: a figure's 64 steps write 366;
+# 64 typed quarter tones read every way some 3,000, 0.3 s of FTS5 over 910
+# melodies where 512 take 48 ms (the review of 2026-12-13)
+MAX_WORDS = 512
 
 
 def entry(ref: str, digest: str, xml: str) -> dict[str, Any]:
@@ -98,7 +105,7 @@ def search(
     """The figures whose melody holds the query's, best first: ``figure``
     (a figure chunk with a melody, its first ``MAX_QUERY`` steps; itself
     left out) or ``intervals`` (quarter tones, ``melody.parse_intervals``,
-    ``MAX_QUERY`` at most). Each hit is one picture,
+    ``MAX_TYPED`` at most). Each hit is one picture,
     with every live figure that shows it: ``{figure, doc, ref, score,
     caption, also}``, ``also`` the other ``[chunk, doc]`` pairs. With
     ``maqam``, only the figures of the pieces the graph holds in it
@@ -116,11 +123,11 @@ def search(
         query = query[:MAX_QUERY]
     else:
         query, rhythm = melody.parse_intervals(intervals or ""), False
-        if len(query) > MAX_QUERY:
-            raise ValueError(f"a melody of {MAX_QUERY} intervals at most")
+        if len(query) > MAX_TYPED:
+            raise ValueError(f"a run of {MAX_TYPED} intervals at most")
     if len(query) < MIN_STEPS:
         raise ValueError(f"a melody needs {MIN_STEPS} intervals or more")
-    words = melody.query_words(query, rhythm=rhythm)
+    words = melody.query_words(query, rhythm=rhythm, limit=MAX_WORDS)
     refs = None
     if maqam is not None:
         from prax.packs.music import pieces

@@ -1314,9 +1314,11 @@ with the MCP tool `melody`, or the door's `GET /melody`:
     GET /melody?intervals=4,3,3         # up a tone, then two 3/4 tones
 
 Each hit is a figure and its document, with a `score` from 0 to 1. The
-score says how much of the query's line occurs in the figure. A query is
-64 steps at most (`tunes.MAX_QUERY`): a figure asks with its opening, and
-a longer run of intervals is refused.
+score says how much of the query's line occurs in the figure. A figure
+asks with its first 64 steps (`tunes.MAX_QUERY`). A typed run is 16
+intervals at most (`tunes.MAX_TYPED`); a longer one is refused. A query
+asks the index for 512 words at most (`tunes.MAX_WORDS`): its words as
+written first, then the other readings of its quarter tones.
 
 - **Where it is kept.** In the `melodies` table, by the picture's ref,
   with its own full-text index (`melodies_fts`, migration 80). A plain

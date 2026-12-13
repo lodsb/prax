@@ -28,8 +28,16 @@ chunk's ``data.notation``:
 - ``agree``: difflib's ratio of the two top lines' pitches, or absent;
 - or ``failed`` with why.
 
-A failed figure keeps its version, so it is not handed out again. Bump
-``VERSION`` when the readers or how they run change.
+A failed figure keeps its version, so it is not handed out again. Only the
+figure's own fault fails it: homr finding no staff, or a reading that
+raises on it. A fault of the reader or the machine (homr ending without
+saying so, a timeout, the figure not fetched: ``Transient``) is a ``tries``
+count on a mark with no version, handed out again, and failed at
+``TRIES``. A batch of two or more whose every reading met such a fault
+marks nothing and
+fails the pass, so a broken homr stops the worker (five passes alike)
+instead of failing the library's figures. Bump ``VERSION`` when the
+readers or how they run change.
 """
 
 from __future__ import annotations
@@ -61,6 +69,9 @@ AT_ONCE = 4  # figures read at once, at most half the cores: 8 figures took
 # 95 s one by one, 44 s 4 at a time and 41 s 8 at a time (2026-12-13)
 READER = "homr"
 TIMEOUT_S = 300.0  # one reader on one figure
+TRIES = 3  # a figure's readings that met a fault not its own, before failed
+# what homr says when a picture holds no staff (it exits 2 then)
+NO_STAFF = ("No staffs found", "No noteheads or clefs found")
 
 
 class Mark(TypedDict):
@@ -77,7 +88,11 @@ SCALE = 2.5  # a figure is a crop of a page at screen resolution
 MARGIN = 120
 
 
-class NotationUnavailable(RuntimeError):
+class Transient(RuntimeError):
+    """A reading failed for the reader or the machine, not the figure."""
+
+
+class NotationUnavailable(Transient):
     """This worker has no homr to run."""
 
 
@@ -132,18 +147,29 @@ def _timeout() -> float:
 
 
 def read_homr(image: Path, cmd: list[str]) -> str:
-    """homr's MusicXML of one figure. homr writes it beside the image."""
-    subprocess.run(
-        [*cmd, image.name],
-        cwd=image.parent,
-        capture_output=True,
-        timeout=_timeout(),
-        check=False,
-    )
+    """homr's MusicXML of one figure. homr writes it beside the image.
+    No MusicXML is the figure's fault when homr says it found no staff,
+    and ``Transient`` otherwise (a crash, a timeout, a broken install)."""
+    try:
+        done = subprocess.run(
+            [*cmd, image.name],
+            cwd=image.parent,
+            capture_output=True,
+            timeout=_timeout(),
+            check=False,
+        )
+    except subprocess.TimeoutExpired as e:
+        raise Transient(f"homr took longer than {e.timeout:.0f} s") from e
+    except OSError as e:
+        raise Transient(f"homr did not start: {e}") from e
     out = image.with_suffix(".musicxml")
-    if not out.exists():
+    if out.exists():
+        return out.read_text(encoding="utf-8")
+    said = (done.stdout + done.stderr).decode("utf-8", "replace")
+    if any(w in said for w in NO_STAFF):
         raise RuntimeError("homr found no staff")
-    return out.read_text(encoding="utf-8")
+    last = [line for line in said.splitlines() if line.strip()][-1:] or [""]
+    raise Transient(f"homr ended {done.returncode}: {last[0].strip()}"[:200])
 
 
 def as_page(data: bytes) -> bytes:
@@ -208,9 +234,11 @@ def _read_kept(item: dict[str, Any], data: bytes) -> dict[str, Any]:
     """``read_one``, or a failed mark naming the fault: one figure's fault
     lost the batch's other readings, minutes of CPU (the review of
     2026-12-13). A failed mark is not handed out again until ``VERSION``
-    moves."""
+    moves; a ``Transient`` fault is ``{"retry": why}``, tried again."""
     try:
         return read_one(item, data)
+    except Transient as e:
+        return {"retry": str(e)[:200]}
     except Exception as e:  # noqa: BLE001 - said on the figure, the rest kept
         return {
             "v": VERSION,
@@ -232,7 +260,9 @@ def read_one(item: dict[str, Any], data: bytes) -> dict[str, Any]:
         image.write_bytes(data)
         try:
             xml = read_homr(image, homr())
-        except (RuntimeError, subprocess.TimeoutExpired) as e:
+        except Transient:
+            raise
+        except RuntimeError as e:
             return {**mark, "failed": str(e)[:200]}
         try:
             notes = len(_pitches(xml))
@@ -248,6 +278,20 @@ def read_one(item: dict[str, Any], data: bytes) -> dict[str, Any]:
             if agree is not None:
                 mark["agree"] = agree
     return mark
+
+
+def _retried(con: Any, chunk_id: int, said: dict[str, Any]) -> dict[str, Any]:
+    """The mark of a reading that met a fault not the figure's: a count of
+    the tries with no version, so the figure is handed out again, and
+    failed at ``TRIES``."""
+    chunk = store.get_chunk(con, chunk_id) or {}
+    held = ((chunk.get("data") or {}).get("notation")) or {}
+    tries = int(held.get("tries") or 0) if held.get("sha") == said.get("sha") else 0
+    tries += 1
+    mark = {"sha": said.get("sha"), "reader": READER, "fault": said["retry"]}
+    if tries >= TRIES:
+        return {**mark, "v": VERSION, "failed": f"{TRIES} tries: {said['retry']}"[:200]}
+    return {**mark, "tries": tries}
 
 
 class Notation(Step):
@@ -280,6 +324,8 @@ class Notation(Step):
             mark = dict(r.get("mark") or {})
             if r.get("error") or not mark:
                 continue
+            if mark.get("retry"):
+                mark = _retried(t.con, int(r["chunk_id"]), mark)
             if mark.get("xml"):
                 xml[int(r["chunk_id"])] = str(mark["xml"])
                 mark["xml"] = store.archive_blob(
@@ -288,6 +334,7 @@ class Notation(Step):
             marks.append({"chunk_id": r["chunk_id"], "mark": mark})
         t.out["applied"] = store.set_chunk_marks(t.con, marks, **MARK)
         t.out["failed"] = sum(1 for m in marks if m["mark"].get("failed"))
+        t.out["retried"] = sum(1 for m in marks if "tries" in m["mark"])
         # the melodies of the marks that landed (a chunk whose ref changed
         # under its mark kept none): plan item AZ 3, ``tunes``
         readings = []
@@ -314,17 +361,11 @@ class Notation(Step):
         for it in items:
             try:
                 data = p.door.get_bytes(f"/doc/{it['doc_id']}/figure/{it['ref']}")
-            except Exception as e:  # noqa: BLE001 - not there: kept as failed
+            except Exception as e:  # noqa: BLE001 - tried again, TRIES at most
+                why = f"the figure could not be fetched: {e}"[:200]
+                sha = ref_sha(str(it["ref"]))
                 results.append(
-                    {
-                        "chunk_id": it["chunk_id"],
-                        "mark": {
-                            "v": VERSION,
-                            "sha": ref_sha(str(it["ref"])),
-                            "reader": READER,
-                            "failed": f"the figure could not be fetched: {e}"[:200],
-                        },
-                    }
+                    {"chunk_id": it["chunk_id"], "mark": {"retry": why, "sha": sha}}
                 )
                 continue
             fetched.append((it, data))
@@ -332,13 +373,28 @@ class Notation(Step):
         with ThreadPoolExecutor(at_once()) as pool:
             marks = list(pool.map(lambda f: _read_kept(*f), fetched))
         results += [
-            {"chunk_id": it["chunk_id"], "mark": m}
+            {"chunk_id": it["chunk_id"], "mark": {**m, "sha": ref_sha(str(it["ref"]))}}
             for (it, _), m in zip(fetched, marks, strict=True)
         ]
+        faults = [r["mark"]["retry"] for r in results if r["mark"].get("retry")]
+        if len(faults) > 1 and len(faults) == len(results):
+            # the reader, not the figures: nothing marked, the leases freed;
+            # a batch of one says nothing of the reader, so its try counts
+            p.post(
+                self.name,
+                {
+                    "results": [
+                        {"chunk_id": r["chunk_id"], "error": r["mark"]["retry"]}
+                        for r in results
+                    ]
+                },
+            )
+            raise Transient(f"every reading of the batch failed: {faults[0]}")
         rep = p.post(self.name, {"results": results})
         return (
             f"{rep.get('applied', 0)} figures of notation read, {rep.get('failed', 0)}"
-            f" without a staff ({time.monotonic() - t0:.0f} s)"
+            f" without a staff, {rep.get('retried', 0)} to try again"
+            f" ({time.monotonic() - t0:.0f} s)"
         )
 
 

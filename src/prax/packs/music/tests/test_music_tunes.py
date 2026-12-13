@@ -6,6 +6,7 @@ them."""
 from __future__ import annotations
 
 import hashlib
+import random
 import sqlite3
 from collections.abc import Iterator
 
@@ -186,17 +187,32 @@ def test_a_hidden_figure_is_not_found(client: TestClient) -> None:
 
 
 def test_a_query_is_held_to_its_opening(con: sqlite3.Connection) -> None:
-    """A figure asks with its first ``MAX_QUERY`` steps, and a longer run
-    of intervals is refused: 5,000 took 12 s on a reader's route."""
+    """A figure asks with its first ``MAX_QUERY`` steps, and a run of
+    intervals past ``MAX_TYPED`` is refused: 5,000 took 12 s on a reader's
+    route."""
     figs = _library(con)
     run = [("C", 4, 1), ("E", 4, 1)] * (tunes.MAX_QUERY // 2 + 4)
     long = _figure(con, "Long book", "A long line", _xml(run))
     tunes.backfill(con)
     assert tunes.search(con, figure=long)["steps"] == tunes.MAX_QUERY
     assert tunes.search(con, figure=figs["tune"])["steps"] == 5
-    many = ",".join(["4"] * (tunes.MAX_QUERY + 1))
+    many = ",".join(["4"] * (tunes.MAX_TYPED + 1))
     with pytest.raises(ValueError, match="at most"):
         tunes.search(con, intervals=many)
+
+
+def test_a_query_asks_for_so_many_words() -> None:
+    """A run of quarter tones read every way would ask for thousands of
+    words; the words as written come first, the other readings fill the
+    rest (the review of 2026-12-13). A figure's whole opening fits."""
+    pick = random.Random(2).choice
+    odd = [(pick([1, 3, 5, 7, -1, -3, -5, -7]), 0) for _ in range(tunes.MAX_QUERY)]
+    assert len(melody.query_words(odd, rhythm=False)) > tunes.MAX_WORDS
+    got = melody.query_words(odd, rhythm=False, limit=tunes.MAX_WORDS)
+    assert len(got) == tunes.MAX_WORDS
+    assert {w for w in melody.words(odd) if w[1] == "p"} <= set(got)  # as written
+    line = [(4, 0), (-2, 1)] * (tunes.MAX_QUERY // 2)
+    assert len(melody.query_words(line)) <= tunes.MAX_WORDS
 
 
 def test_a_reading_gone_from_its_figure_is_forgotten(

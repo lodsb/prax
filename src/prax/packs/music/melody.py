@@ -153,13 +153,22 @@ def turns(found: Sequence[Step]) -> list[tuple[int, ...]]:
     return [(0, -1, 1) if o == off else (0,) for o in odd]
 
 
-def query_words(found: Sequence[Step], *, rhythm: bool = True) -> list[str]:
+def query_words(
+    found: Sequence[Step], *, rhythm: bool = True, limit: int | None = None
+) -> list[str]:
     """The words a search asks for: ``words`` of every reading of the
     line's quarter-tone notes (``turns``), each window of words read so
     when it holds ``ROUNDED`` of them or fewer, and as written otherwise;
-    the intervals alone (``mp``) unless ``rhythm``. Once each."""
+    the intervals alone (``mp``) unless ``rhythm``. Once each. With
+    ``limit``, the words as written first, then the other readings' while
+    there is room: 64 intervals of quarter tones read every way are some
+    3,000 words, a second of FTS5 on a reader's route (the review of
+    2026-12-13)."""
+    written = [w for w in words(found) if rhythm or w[1] == "p"]
+    out = list(dict.fromkeys(written))
+    if limit is not None and len(out) >= limit:
+        return out[:limit]
     turn = turns(found)
-    out: list[str] = []
     for n in SIZES:
         for i in range(len(found) - n + 1):
             run = found[i : i + n]
@@ -171,6 +180,8 @@ def query_words(found: Sequence[Step], *, rhythm: bool = True) -> list[str]:
                     (q + moved[k + 1] - moved[k], r) for k, (q, r) in enumerate(run)
                 ]
                 out.extend(w for w in words(line, (n,)) if rhythm or w[1] == "p")
+                if limit is not None and len(set(out)) >= limit:
+                    return list(dict.fromkeys(out))[:limit]
     return list(dict.fromkeys(out))
 
 
