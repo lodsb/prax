@@ -1333,6 +1333,11 @@ a longer run of intervals is refused.
   pieces in it. The names and their spellings are the music lexicon's
   `maqamat`; the words a title puts before them are its `title_words`.
   Add a spelling there when a book prints one the pass misses.
+  The pass also keeps which read figures stand under each title
+  (`meta.pieces.figures`), so `melody(intervals="4,3,3", maqam="Rast")`
+  searches only the figures of the pieces the graph holds in Rast now.
+  Any spelling the lexicon has works ("bayati", "بياتي"); a name it has
+  not is refused. A fact a person ends takes its figures out.
 - **Quarter tones.** No reader writes them yet, so a maqam's figure is
   indexed in its Western rounding. A query's quarter-tone note is searched
   as written and a quarter tone up and down (`melody.turns`): `4,3,3`

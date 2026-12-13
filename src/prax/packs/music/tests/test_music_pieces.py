@@ -8,10 +8,16 @@ import hashlib
 import sqlite3
 
 import pytest
+from fastapi.testclient import TestClient
 
 from prax import store
-from prax.packs.music import pieces
-from prax.packs.music.tests.test_music_tunes import TUNE, _read
+from prax.packs.music import pieces, tunes
+from prax.packs.music.tests.test_music_tunes import (
+    ADMIN,
+    FIFTH,
+    TUNE,
+    _read,
+)
 
 NAMES = pieces.Names.of(
     {
@@ -71,7 +77,8 @@ def test_a_line_that_is_no_title(line: str) -> None:
 
 
 def _chunk(kind: str, text: str, read: bool = False) -> dict[str, object]:
-    data = {"notation": {"v": 1, "xml": "ab" * 32}} if read else None
+    ref = text.rsplit(":", 1)[-1].rstrip(")")
+    data = {"ref": ref, "notation": {"v": 1, "xml": "ab" * 32}} if read else None
     return {"kind": kind, "text": text, "data": data}
 
 
@@ -87,12 +94,18 @@ def test_a_title_counts_only_before_a_read_figure() -> None:
         _chunk("figure", "![Picture on page 13](figure:cc)"),  # never read
     ]
     got = pieces.titles(chunks, NAMES)
-    # the transliterated line is the name where the chunk prints one
-    assert [(t.maqam, t.name) for t in got] == [("Rast", "Sama'i Rast")]
+    # the transliterated line is the name where the chunk prints one, and
+    # the read figures under it are its own
+    assert [(t.maqam, t.name, t.refs) for t in got] == [
+        ("Rast", "Sama'i Rast", ("bb",))
+    ]
 
 
-def _book(con: sqlite3.Connection, title: str, lines: str) -> tuple[int, int]:
-    """A document printing ``lines`` above one figure, read; (doc, chunk)."""
+def _book(
+    con: sqlite3.Connection, title: str, lines: str, xml: str = TUNE
+) -> tuple[int, int]:
+    """A document printing ``lines`` above one figure, read into ``xml``;
+    (doc, chunk)."""
     ref = hashlib.sha256(title.encode()).hexdigest()
     text = (
         f"# {title}\n\nA method for the oud. " * 5
@@ -102,7 +115,7 @@ def _book(con: sqlite3.Connection, title: str, lines: str) -> tuple[int, int]:
     (fig,) = [
         c for c in store.list_chunks(con, doc) if (c["data"] or {}).get("ref") == ref
     ]
-    _read(con, int(fig["chunk_id"]), ref, TUNE)
+    _read(con, int(fig["chunk_id"]), ref, xml)
     return doc, int(fig["chunk_id"])
 
 
@@ -129,3 +142,46 @@ def test_the_pass_states_the_piece_in_its_maqam(con: sqlite3.Connection) -> None
     again = pieces.backfill(con)
     assert again["due"] == 1 and again["ended"] == 1  # no read figure any more
     assert _in_mode(con, doc) == []
+
+
+def test_a_melody_search_keeps_to_a_maqam(client: TestClient) -> None:
+    """The same tune, a fifth apart, in a Bayati piece and a Rast one:
+    ``maqam`` keeps the search to the figures of the pieces the graph
+    holds in it now."""
+    con = client.app.state.con
+    bayati, fig_b = _book(con, "Bayati book", "Sama'i Bayati\n\nJamil Bashir")
+    rast, fig_r = _book(con, "Rast book", "Bashraf maqam Rast", FIFTH)
+    for doc in (bayati, rast):
+        store.set_domains(con, doc, ["music"])
+    assert pieces.backfill(con)["added"] == 2
+    tunes.backfill(con)
+    meta = store.get_meta(con, bayati)["pieces"]
+    ref = store.get_chunk(con, fig_b)["data"]["ref"]  # type: ignore[index]
+    assert meta["figures"] == {"Sama'i Bayati": [ref]}
+
+    def found(**q: str) -> list[int]:
+        got = tunes.search(con, intervals="4,4,2,4", **q)  # type: ignore[arg-type]
+        return sorted(h["figure"] for h in got["hits"])
+
+    assert found() == sorted([fig_b, fig_r])
+    assert found(maqam="Bayati") == [fig_b]
+    assert found(maqam="maqam بياتي") == [fig_b]  # any spelling, a mode word
+    assert found(maqam="rast") == [fig_r]
+    assert found(maqam="Saba") == []  # no piece in it
+    with pytest.raises(ValueError, match="no maqam"):
+        found(maqam="Ionian")
+    admin = {"Authorization": f"Bearer {ADMIN}"}
+    got = client.get(
+        "/melody", params={"intervals": "4,4,2", "maqam": "Rast"}, headers=admin
+    )
+    assert [h["figure"] for h in got.json()["hits"]] == [fig_r]
+    got = client.get(
+        "/melody", params={"intervals": "4,4,2", "maqam": "x"}, headers=admin
+    )
+    assert got.status_code == 400
+    # a fact a person ends takes its figures out
+    (edge,) = store.edges_into(
+        con, "in_mode", "maqam Rast", "musical_mode", producer=pieces.PRODUCER
+    )
+    assert store.end_edge(con, edge["id"], run="human")
+    assert found(maqam="Rast") == []

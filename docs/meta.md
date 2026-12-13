@@ -103,7 +103,7 @@ writer, and add its row here.
 | `quality` | `dict[str, Any]` | what the checks of the text found (parsers.quality) |
 | `profile` | `dict[str, Any]` | a PDF original's profile for the checks, with the original's hash and `pdf.PROFILE_VERSION`, so a new version of the checks reads no original (`quality.assess`) |
 | `markup` | `dict[str, Any]` | the schema.org pass: hash, facts, type, genre |
-| `pieces` | `dict[str, Any]` | the titles pass (`prax.packs.music.pieces`): v, text, read, titles |
+| `pieces` | `dict[str, Any]` | the titles pass (`prax.packs.music.pieces`): v, text, read, titles, and figures (the refs of the read figures under each work's name) |
 | `references` | `dict[str, Any]` | the references pass: entries, links |
 | `private` | `dict[str, Any]` | the rules' cues for "personal?" (stage V) |
 | `sensitivity` | `dict[str, Any]` | a person's or a rule's decision: state, by, at; a group's decision adds run and before, the column and meta its undo puts back (`store.set_sensitivity`) |

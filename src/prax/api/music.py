@@ -18,12 +18,16 @@ def melody(
     request: Request,
     figure: int | None = None,
     intervals: str | None = None,
+    maqam: str | None = None,
     limit: int = Query(10, ge=1, le=50),
 ) -> dict[str, Any]:
     """Figures by melody: like a figure chunk (``figure``, its id from a
     search hit), or holding a run of ``intervals`` in quarter tones, signed
     (``4,3,3``). Hits are best first, scored 0 to 1 by an alignment of the
-    steps, in any key and at any speed."""
+    steps, in any key and at any speed. ``maqam`` keeps to the figures of
+    the pieces the graph holds in that maqam."""
     from prax.packs.music import tunes
 
-    return tunes.search(_con(request), figure=figure, intervals=intervals, limit=limit)
+    return tunes.search(
+        _con(request), figure=figure, intervals=intervals, maqam=maqam, limit=limit
+    )

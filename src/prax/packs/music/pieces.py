@@ -22,7 +22,11 @@ the Arabic.
 The ``pieces`` pass of ``prax maintain`` (``backfill``) reads the documents
 holding a read figure whose domain set takes ``in_mode``, again when their
 text, the count of their read figures or ``VERSION`` changed (``meta.pieces``),
-and makes the facts it finds there the ones live from ``PRODUCER``.
+and makes the facts it finds there the ones live from ``PRODUCER``. It keeps
+the refs of the read figures under each title (``meta.pieces.figures``, by
+the work's name), so a melody search can keep to a maqam's pieces
+(``figures_in``): those of the facts live now, so a fact a person ended
+takes its figures out of the filter.
 """
 
 from __future__ import annotations
@@ -30,13 +34,13 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from prax import store
 from prax.graph import ontology
 
-VERSION = 1
+VERSION = 2  # 2: the figures under each title kept (meta.pieces.figures)
 PRODUCER = "titles"  # the producer and run of what a piece's title says
 MAX_WORDS = 12  # a title's words at most; a longer line is prose
 SHORT = 4  # a line this short whose second word is a maqam is a title
@@ -137,16 +141,23 @@ def names() -> Names:
 @dataclass(frozen=True)
 class Title:
     """A piece's title: the ``line`` as the text prints it (the quote), the
-    work's ``name`` (the line without its marks), and its ``maqam``."""
+    work's ``name`` (the line without its marks), its ``maqam``, and the
+    ``refs`` of the read figures under it."""
 
     line: str
     name: str
     maqam: str
+    refs: tuple[str, ...] = ()
+
+
+def _clean(line: str) -> str:
+    """A title line without its marks: the work's name."""
+    return " ".join(_MARKS.sub(" ", line).split()).strip(" -–—/")
 
 
 def title_of(line: str, words: Names) -> Title | None:
     """The title ``line`` is, or None (the rules are the module's)."""
-    clean = " ".join(_MARKS.sub(" ", line).split()).strip(" -–—/")
+    clean = _clean(line)
     if not clean or _SENTENCE.search(clean):
         return None
     folded = fold(clean)
@@ -177,7 +188,12 @@ def titles(chunks: Sequence[Mapping[str, Any]], words: Names) -> list[Title]:
     for i, c in enumerate(chunks):
         if (c.get("kind") or "text") != "text" or not _letters(c.get("text") or ""):
             continue
-        if not any(_read(f) for f in _figures_after(chunks, i)):
+        refs = tuple(
+            str(f["data"]["ref"])
+            for f in _figures_after(chunks, i)
+            if _read(f) and f["data"].get("ref")
+        )
+        if not refs:
             continue
         best: dict[str, Title] = {}
         for line in (c.get("text") or "").splitlines():
@@ -186,7 +202,7 @@ def titles(chunks: Sequence[Mapping[str, Any]], words: Names) -> list[Title]:
                 continue
             held = best.get(t.maqam)
             if held is None or (_LATIN.search(t.name) and not _LATIN.search(held.name)):
-                best[t.maqam] = t
+                best[t.maqam] = replace(t, refs=refs)
         out.extend(best.values())
     return out
 
@@ -266,7 +282,45 @@ def backfill(con: Any) -> dict[str, int]:
         counts["ended"] += got.ended
         for state in got.states:
             counts[state] = counts.get(state, 0) + 1
-        store.update_meta(
-            con, d["doc_id"], keys={"pieces": stamp | {"titles": len(found)}}
-        )
+        figures: dict[str, list[str]] = {}
+        for t in found:
+            figures.setdefault(t.name, []).extend(
+                r for r in t.refs if r not in figures.get(t.name, ())
+            )
+        kept = stamp | {"titles": len(found), "figures": figures}
+        store.update_meta(con, d["doc_id"], keys={"pieces": kept})
     return counts
+
+
+def maqam_named(text: str, words: Names) -> str | None:
+    """The lexicon's maqam ``text`` names, in any of its spellings, with or
+    without a word for a mode before it ("maqam Bayati", "بياتي"), or None."""
+    folded = [w for w in fold(text) if w not in words.mode]
+    for spelling, name in words.spellings:
+        if list(spelling) == folded:
+            return name
+    return None
+
+
+def figures_in(con: Any, maqam: str) -> set[str]:
+    """The refs of the read figures under the titles of the pieces the
+    graph holds ``in_mode`` this maqam now (``PRODUCER``'s live facts, in
+    documents the viewer may see). A name the lexicon has no maqam for is
+    refused."""
+    words = names()
+    name = maqam_named(maqam, words)
+    if name is None:
+        raise ValueError(f"no maqam called {maqam!r} in the music lexicon")
+    _, rel, dst = _REL
+    held: dict[int, Mapping[str, Any]] = {}
+    out: set[str] = set()
+    for e in store.edges_into(con, rel, f"maqam {name}", dst, producer=PRODUCER):
+        doc, quote = e["source_doc"], e["evidence"]
+        if doc is None or not quote:
+            continue
+        if doc not in held:
+            held[doc] = (store.get_meta(con, int(doc)).get("pieces") or {}).get(
+                "figures"
+            ) or {}
+        out.update(held[doc].get(_clean(quote), ()))
+    return out

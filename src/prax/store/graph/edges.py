@@ -792,6 +792,46 @@ def document_edges_of(
     return [dict(r) for r in rows]
 
 
+@_reading
+def edges_into(
+    con: sqlite3.Connection,
+    rel: str,
+    dst: str,
+    dst_type: str,
+    *,
+    producer: str | None = None,
+) -> list[dict[str, Any]]:
+    """The live ``rel`` edges into the thing ``dst`` names, written under
+    any name of its group (a name read as ``_fact_edges`` reads it), from
+    the documents the viewer may see: ``{id, source_doc, evidence}``,
+    oldest first; with ``producer``, one reader's (its ``prompted``
+    versions too). Which pieces are in a maqam, for ``melody(maqam=)``."""
+    b = _named(con, dst, dst_type, follow=True)
+    if b is None:
+        return []
+    dsts = sorted(with_aliases(con, [b]))
+    where = [
+        "e.valid_to IS NULL",
+        "e.rel = ?",
+        f"e.dst IN ({','.join('?' * len(dsts))})",
+    ]
+    args: list[Any] = [rel, *dsts]
+    if producer is not None:
+        where.append("(e.producer = ? OR substr(e.producer, 1, ?) = ?)")
+        args += [producer, len(producer) + 1, producer + "/"]
+    rows = con.execute(
+        "SELECT e.id, e.source_doc, e.evidence FROM edges e"
+        f" WHERE {' AND '.join(where)} ORDER BY e.id",
+        args,
+    ).fetchall()
+    hidden = hidden_documents(con)
+    return [
+        {"id": int(r[0]), "source_doc": r[1], "evidence": r[2]}
+        for r in rows
+        if r[1] is None or int(r[1]) not in hidden
+    ]
+
+
 @_serialized
 def end_edge(
     con: sqlite3.Connection,
@@ -1023,9 +1063,14 @@ def _sync_facts(
     deleted), its ending recorded under ``end_run`` when given, so
     ``restore_run`` takes it back.
 
-    The same fact is the same ends by name and type, relation, document,
-    world date and confidence, and the same quote unless ``quotes_count``
-    is off (a project's link keeps its first words). The ontology's
+    The same fact is the same ends, relation, document, world date and
+    confidence, and the same quote unless ``quotes_count`` is off (a
+    project's link keeps its first words). An end is the entity its name
+    answers to (``_named``, followed to its survivor) and its type, not the
+    name an edge's entity carries now: a fact stated as "maqam Rast" lands
+    on the entity called "maqām Rast", and one renamed by the ``names``
+    pass or merged since is the same, so neither is ended and stated
+    again on every re-read (2026-12-13). The ontology's
     version is not part of it: a fact written under an earlier version is
     kept while the current one still accepts its relation and types, so a
     bump of an unrelated module (kitchen's) restates nothing (quality
@@ -1044,8 +1089,10 @@ def _sync_facts(
     held: dict[tuple[Any, ...], list[int]] = {}
     older: set[int] = set()  # written under another version than the current
     for r in con.execute(
-        "SELECT e.id, e.source_doc, s.name AS src, s.type AS src_type, e.rel,"
-        " t.name AS dst, t.type AS dst_type, e.evidence, e.world_from,"
+        "SELECT e.id, e.source_doc, COALESCE(s.canonical_id, s.id) AS src,"
+        " s.type AS src_type, e.rel,"
+        " COALESCE(t.canonical_id, t.id) AS dst, t.type AS dst_type,"
+        " e.evidence, e.world_from,"
         " e.confidence, e.ontology_version FROM edges e"
         " JOIN entities s ON s.id = e.src JOIN entities t ON t.id = e.dst"
         f" WHERE {scope} AND e.producer = ? AND e.valid_to IS NULL ORDER BY e.id",
@@ -1079,22 +1126,18 @@ def _sync_facts(
                 begin = _world_date(fact.world_from, "world_from")[0]
             except ValueError:
                 begin = None
-        key = (
-            fact.source_doc,
-            e.src,
-            e.src_type,
-            e.rel,
-            e.dst,
-            e.dst_type,
-            begin,
-            fact.confidence,
-            fact.evidence if quotes_count else None,
-        )
-        if key in stated:  # the same fact twice in one reading
+        same = (begin, fact.confidence, fact.evidence if quotes_count else None)
+        named = (fact.source_doc, e.src, e.src_type, e.rel, e.dst, e.dst_type)
+        if (*named, *same) in stated:  # the same fact twice in one reading
             states.append("existing")
             continue
-        stated.add(key)
-        ours = held.get(key)
+        stated.add((*named, *same))
+        a = _named(con, e.src, e.src_type, follow=True)
+        b = _named(con, e.dst, e.dst_type, follow=True)
+        ours = None
+        if a is not None and b is not None:
+            key = (fact.source_doc, a, e.src_type, e.rel, b, e.dst_type, *same)
+            ours = held.get(key)
         if ours and ours[0] in older:
             try:
                 onto.check_edge(e.src_type, e.rel, e.dst_type)

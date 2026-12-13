@@ -92,6 +92,7 @@ def search(
     *,
     figure: int | None = None,
     intervals: str | None = None,
+    maqam: str | None = None,
     limit: int = 10,
 ) -> dict[str, Any]:
     """The figures whose melody holds the query's, best first: ``figure``
@@ -99,7 +100,9 @@ def search(
     left out) or ``intervals`` (quarter tones, ``melody.parse_intervals``,
     ``MAX_QUERY`` at most). Each hit is one picture,
     with every live figure that shows it: ``{figure, doc, ref, score,
-    caption, also}``, ``also`` the other ``[chunk, doc]`` pairs."""
+    caption, also}``, ``also`` the other ``[chunk, doc]`` pairs. With
+    ``maqam``, only the figures of the pieces the graph holds in it
+    (``pieces.figures_in``)."""
     if (figure is None) == (intervals is None):
         raise ValueError("give a figure or intervals")
     skip = None
@@ -118,7 +121,14 @@ def search(
     if len(query) < MIN_STEPS:
         raise ValueError(f"a melody needs {MIN_STEPS} intervals or more")
     words = melody.query_words(query, rhythm=rhythm)
-    found = store.melody_candidates(con, words, limit=CANDIDATES, skip_ref=skip)
+    refs = None
+    if maqam is not None:
+        from prax.packs.music import pieces
+
+        refs = pieces.figures_in(con, maqam)
+    found = store.melody_candidates(
+        con, words, limit=CANDIDATES, skip_ref=skip, refs=refs
+    )
     hits: dict[str, dict[str, Any]] = {}
     for c in found:
         hit = hits.get(c["ref"])

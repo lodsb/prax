@@ -377,7 +377,9 @@ fused top-N; benchmark it on the target hardware before enabling it by
 default. A figure of music notation is also found by its tune (`GET /melody`, the
 `melody` tool; plan item AZ 3): its top line's intervals and rhythm as
 words in an index of their own (`melodies_fts`, migration 80), kept by
-the picture's ref and out of a plain search (`prax.packs.music.tunes`).
+the picture's ref and out of a plain search (`prax.packs.music.tunes`);
+`maqam=` keeps it to the figures of the pieces the graph holds in that
+maqam now (`pieces.figures_in`).
 Graph traversal expands entry-point hits 1–2 hops. Complement
 queries ("what is NOT connected") and weighted multi-hop scoring are
 explicit SQL tools, never retrieval. User-supplied search strings are

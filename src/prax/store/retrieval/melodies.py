@@ -6,8 +6,10 @@ which figures a candidate's ref is in."""
 
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
+from collections.abc import Collection
 from typing import Any
 
 from ..base import (
@@ -107,6 +109,7 @@ def melody_candidates(
     *,
     limit: int = 50,
     skip_ref: str | None = None,
+    refs: Collection[str] | None = None,
 ) -> list[dict[str, Any]]:
     """The melodies whose words best match any of ``words`` (BM25), up to
     ``limit`` refs, each in every live figure chunk the viewer may see that
@@ -114,19 +117,24 @@ def melody_candidates(
     first. A ref no such chunk shows is passed over before the limit, at
     most ``SCAN`` times it looked at. A word melody.words would not write
     is refused, and the match expression is built here (CLAUDE.md,
-    "Retrieval design")."""
-    if not words:
+    "Retrieval design"). With ``refs``, only those pictures are searched
+    (the figures of a maqam's pieces, ``pieces.figures_in``)."""
+    if not words or (refs is not None and not refs):
         return []
     bad = [w for w in words if not _WORD.fullmatch(w)]
     if bad:
         raise ValueError(f"not a melody word: {bad[0]!r}")
     expr = " OR ".join(f'"{w}"' for w in dict.fromkeys(words))
     hidden = hidden_documents(con)
+    among, args = "", [expr, skip_ref]
+    if refs is not None:
+        among = " AND m.ref IN (SELECT value FROM json_each(?))"
+        args.append(json.dumps(sorted(refs)))
     found = con.execute(
         "SELECT m.ref, m.steps FROM melodies_fts f JOIN melodies m ON m.id = f.rowid"
-        " WHERE melodies_fts MATCH ? AND m.ref IS NOT ? AND m.steps != ''"
+        f" WHERE melodies_fts MATCH ? AND m.ref IS NOT ? AND m.steps != ''{among}"
         " ORDER BY bm25(melodies_fts) LIMIT ?",
-        (expr, skip_ref, limit * SCAN),
+        (*args, limit * SCAN),
     ).fetchall()
     out: list[dict[str, Any]] = []
     rank = 0

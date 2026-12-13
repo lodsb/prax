@@ -243,6 +243,27 @@ def test_facts_are_kept_ended_and_added_by_what_is_stated(
     )
 
 
+def test_a_fact_on_a_renamed_entity_is_kept(con: sqlite3.Connection) -> None:
+    """A re-read states its fact under the name it read; the entity that
+    answers to it may carry another name by now (a rename, a merge, or the
+    name it had when the fact landed on it). The fact is kept, not ended
+    and stated again under a new id (2026-12-13: "maqam Rast" on the
+    entity "maqām Rast")."""
+    doc = store.ingest_text(con, "A text. " * 20, title="T")["doc_id"]
+    said = [
+        store.Stated(
+            store.Edge("T", "document", "authored_by", "Ada", "person"), doc, "by Ada"
+        )
+    ]
+    assert store.sync_facts(con, said, producer="p", run="r1", doc=doc).states == [
+        "added"
+    ]
+    (ada,) = [r[0] for r in con.execute("SELECT id FROM entities WHERE name = 'Ada'")]
+    assert store.rename_entity(con, ada, "Ada Lovelace") == "renamed"
+    got = store.sync_facts(con, said, producer="p", run="r2", doc=doc)
+    assert (got.states, got.ended) == (["kept"], 0)
+
+
 def test_a_bump_of_another_module_restates_nothing(
     con: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
 ) -> None:

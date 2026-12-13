@@ -983,7 +983,10 @@ def capture_urls(urls: list[str], domains: list[str] | None = None) -> dict[str,
 
 @mcp.tool()
 def melody(
-    figure: int | None = None, intervals: str | None = None, limit: int = 10
+    figure: int | None = None,
+    intervals: str | None = None,
+    maqam: str | None = None,
+    limit: int = 10,
 ) -> dict[str, Any]:
     """Figures of music notation by their tune, in any key and at any speed:
     like a figure (``figure``, a figure chunk's id from a search hit), or
@@ -994,8 +997,12 @@ def melody(
     ``score``, 0 to 1, how much of the query's line occurs in it; ``also``
     lists other documents that print the same picture. No reader writes a
     quarter tone yet, so a maqam's figure holds its Western rounding; a
-    quarter-tone note of the query is also searched as either rounding."""
+    quarter-tone note of the query is also searched as either rounding.
+    ``maqam`` ("Bayati", "بياتي") keeps to the figures of the pieces a book
+    titles in that maqam."""
     params: dict[str, Any] = {"limit": limit}
+    if maqam is not None:
+        params["maqam"] = maqam
     if figure is not None:
         params["figure"] = figure
     if intervals is not None:
