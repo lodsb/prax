@@ -128,6 +128,7 @@ SWAPS_KEPT = 5000  # swap lines kept (a busy day makes a few dozen)
 IDLE_POLL = 30.0  # how often an idle-watched server's /metrics is read
 LEASE_SECONDS = 5.0  # how often a waiting lease is asked after (gpu status)
 BLOCKED_SECONDS = 300.0  # a wait this long beside unleased memory is said
+KEEPER_RETRY = 30.0  # seconds before a role's keeper that failed tries again
 # a leased role whose gpu run found no card (nvidia-smi does not answer: a
 # driver upgraded under the loaded module, 2026-12-04, 182 restarts in 17 h)
 # tries again this often, not on the restart backoff
@@ -473,6 +474,35 @@ class Supervisor:
         why = "an ask waits on it or holds it" if want != lease.priority() else "no ask"
         self._say(f"{name}: its lease at {want} ({why})")
         return want
+
+    def _keep_guarded(self, role: Role) -> None:
+        """A role's keeper, which never ends while the supervisor runs. A
+        fault in it is said, the child it lost track of is ended, and it
+        starts over after ``KEEPER_RETRY``. On 2026-12-13 a supervisor
+        older than the code read a prax.yaml naming the music pack's new
+        section and refused it in ``_start`` (``lease.wanted``): the door's
+        keeper died, the door stayed down and ``--start`` answered "not
+        stopped", until the supervisor itself was restarted."""
+        while not self.stopping.is_set():
+            try:
+                self._keep(role)
+                return
+            except Exception as exc:  # noqa: BLE001 - said, and kept again
+                hint = (
+                    "; a prax.yaml newer than this supervisor (since"
+                    f" {self.started}) needs it restarted: prax up --stop, then"
+                    " prax up (a login entry's service starts it itself)"
+                    if isinstance(exc, config.ConfigError)
+                    else ""
+                )
+                self._say(
+                    f"{role.name}: its keeper failed: {type(exc).__name__}: {exc}"
+                    f"{hint}; again in {KEEPER_RETRY:.0f} s"
+                )
+                with contextlib.suppress(Exception):
+                    self._end_running(role.name)
+                    self._set(role.name, state="down", pid=None, next=None)
+                self.stopping.wait(KEEPER_RETRY)
 
     def _keep(self, role: Role) -> None:
         failures = 0
@@ -1293,7 +1323,7 @@ class Supervisor:
         self._say_problems()
         self._threads = [
             threading.Thread(
-                target=self._keep, args=(r,), name=f"up-{r.name}", daemon=True
+                target=self._keep_guarded, args=(r,), name=f"up-{r.name}", daemon=True
             )
             for r in self.roles
         ]

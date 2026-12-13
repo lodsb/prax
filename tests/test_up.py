@@ -292,6 +292,40 @@ def test_a_dying_process_is_restarted_with_backoff_and_all_stop_in_order(
     assert any("a: exited with 3" in line for line in said)
 
 
+def test_a_role_whose_keeper_fails_is_kept_again(
+    data_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A fault in a role's keeper is said and the role started again after
+    ``KEEPER_RETRY``; it never leaves the role down for good. On 2026-12-13
+    a supervisor older than prax.yaml refused the file in ``_start`` and
+    the door's keeper died with it."""
+    data_dir.mkdir(parents=True, exist_ok=True)
+    mark, argv = child(tmp_path, "door", 60)
+    faults = [config.ConfigError("prax.yaml: unknown section music")]
+
+    def wanted() -> bool:
+        if faults:
+            raise faults.pop()
+        return False
+
+    monkeypatch.setattr(up.lease, "wanted", wanted)
+    monkeypatch.setattr(up, "KEEPER_RETRY", 0.1)
+    said: list[str] = []
+    sup = up.Supervisor(
+        [up.Role("door", argv)], data_dir=data_dir, say=said.append, tick=0.05
+    )
+    thread = threading.Thread(target=sup.run, daemon=True)
+    thread.start()
+    wait_for(lambda: runs_of(mark) == 1)
+    failed = [line for line in said if "its keeper failed" in line]
+    assert len(failed) == 1
+    assert "unknown section music" in failed[0] and "prax up --stop" in failed[0]
+    wait_for(lambda: _read_status(data_dir)["roles"]["door"]["state"] == "up")
+    assert up.stop(data_dir, wait=20)
+    thread.join(timeout=10)
+    assert not thread.is_alive()
+
+
 def test_a_role_waits_for_the_one_before_it_to_answer(
     data_dir: Path, tmp_path: Path
 ) -> None:
