@@ -224,9 +224,13 @@ def _share(pool: dict[str, list[Step]]) -> None:
 
 
 def _brute(job: tuple[list[Step], str]) -> int:
-    """The target's place when the query is aligned with every melody."""
+    """The target's place when the query is aligned with every melody,
+    equal scores the shorter melody first: the index breaks a tie by BM25,
+    which prefers the shorter, and the pool's order would put the target
+    after every melody it ties with (a third of the queries tie)."""
     query, target = job
-    return ranked(query, list(_POOL), _POOL).index(target) + 1
+    pool = sorted(_POOL, key=lambda k: len(_POOL[k]))
+    return ranked(query, pool, _POOL).index(target) + 1
 
 
 def measure(
