@@ -1326,7 +1326,11 @@ a longer run of intervals is refused.
   and all of them again after a change of `melody.VERSION`. It also
   forgets the melodies no figure holds a reading of any more.
 - **Quarter tones.** No reader writes them yet, so a maqam's figure is
-  indexed in its Western rounding.
+  indexed in its Western rounding. A query's quarter-tone note is searched
+  as written and a quarter tone up and down (`melody.turns`): `4,3,3`
+  also asks for `4,2,4` and `4,4,2`, and its score is 1 on either. The
+  quarter-tone notes are the smaller class of the query's pitches, odd or
+  even counted from its first note (the odd ones when the two are equal).
 
 ### Typing rules over the queue
 

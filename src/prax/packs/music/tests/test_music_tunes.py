@@ -120,6 +120,10 @@ def test_a_run_of_intervals_finds_the_figures_that_hold_it(
     found = tunes.search(con, intervals="4, 4, 2")
     best = [h["figure"] for h in found["hits"] if h["score"] == 1.0]
     assert sorted(best) == sorted([figs["tune"], figs["fifth"]])
+    # a jins with a neutral third: the half-flat is an E or an E flat read
+    found = tunes.search(con, intervals="4,3,3")
+    best = [h["figure"] for h in found["hits"] if h["score"] == 1.0]
+    assert sorted(best) == sorted([figs["tune"], figs["fifth"]])
     with pytest.raises(ValueError, match="3 intervals"):
         tunes.search(con, intervals="4,4")
     with pytest.raises(ValueError, match="whole numbers"):

@@ -10,7 +10,9 @@ A figure's MusicXML becomes its top line's steps and their words
 
 ``search`` asks the index for the ``CANDIDATES`` best melodies by BM25 and
 orders them by ``melody.align``. A query of intervals alone (a jins, a
-motif) searches the ``mp`` words and aligns without rhythm.
+motif) searches the ``mp`` words and aligns without rhythm. A query's
+quarter-tone notes are searched as written and as their Western readings
+(``melody.query_words``), which is what a reading of maqam notation keeps.
 """
 
 from __future__ import annotations
@@ -109,14 +111,13 @@ def search(
             raise ValueError(f"figure {figure} has no melody read")
         query, rhythm, skip = melody.decode(own["steps"]), True, own["ref"]
         query = query[:MAX_QUERY]
-        words = melody.words(query)
     else:
         query, rhythm = melody.parse_intervals(intervals or ""), False
         if len(query) > MAX_QUERY:
             raise ValueError(f"a melody of {MAX_QUERY} intervals at most")
-        words = [w for w in melody.words(query) if w.startswith("mp")]
     if len(query) < MIN_STEPS:
         raise ValueError(f"a melody needs {MIN_STEPS} intervals or more")
+    words = melody.query_words(query, rhythm=rhythm)
     found = store.melody_candidates(con, words, limit=CANDIDATES, skip_ref=skip)
     hits: dict[str, dict[str, Any]] = {}
     for c in found:

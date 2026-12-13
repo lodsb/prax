@@ -138,7 +138,7 @@ class Words:
         )
 
     def candidates(self, query: Sequence[Step]) -> list[str]:
-        words = sorted(set(melody.words(query)))
+        words = melody.query_words(query)
         if not words:
             return []
         rows = self.con.execute(
@@ -321,16 +321,20 @@ def typed(index: Words, pool: dict[str, list[Step]], a: argparse.Namespace) -> N
     P@10 is the share of the first ten that do, and ``any`` whether one
     does. ``maqam`` moves one inner note a quarter tone, so the person's
     run has a neutral interval and the melodies its Western rounding:
-    a hit is right when it holds the run before the move."""
+    a hit is right when it holds the run before the move. ``either`` also
+    takes the other rounding (the note a half step the other way), which a
+    reading of the same maqam may as well have written."""
     rnd = random.Random(a.seed + 1)
     keys = sorted(k for k in pool if not k.startswith("pair:"))
     print(f"\n### Typed intervals, {a.typed} runs each\n")
     print(
-        "| run | n | P@10 | any | holders in the pool (median) |\n|---|---|---|---|---|"
+        "| run | n | P@10 | either | any | holders in the pool (median) |"
+        "\n|---|---|---|---|---|---|"
     )
     for size in (3, 4, 5):
         for kind in ("exact", "maqam"):
             precision: list[float] = []
+            either: list[float] = []
             any_hit: list[bool] = []
             holders: list[int] = []
             while len(precision) < a.typed:
@@ -340,12 +344,14 @@ def typed(index: Words, pool: dict[str, list[Step]], a: argparse.Namespace) -> N
                 at = rnd.randrange(0, len(steps) - size)
                 run = [q for q, _ in steps[at : at + size]]
                 query = [(q, 0) for q in run]
+                other = list(run)
                 if kind == "maqam":
                     j = rnd.randrange(0, size - 1)  # the note after interval j
                     d = rnd.choice((-1, 1))
                     query[j] = (query[j][0] + d, 0)
                     query[j + 1] = (query[j + 1][0] - d, 0)
-                words = sorted({w for w in melody.words(query) if w.startswith("mp")})
+                    other[j], other[j + 1] = run[j] + 2 * d, run[j + 1] - 2 * d
+                words = melody.query_words(query, rhythm=False)
                 if not words:
                     continue
                 rows = index.con.execute(
@@ -358,6 +364,13 @@ def typed(index: Words, pool: dict[str, list[Step]], a: argparse.Namespace) -> N
                 )[:10]
                 right = [_holds(pool[k], run) for k in top]
                 precision.append(sum(right) / 10)
+                either.append(
+                    sum(
+                        r or _holds(pool[k], other)
+                        for k, r in zip(top, right, strict=True)
+                    )
+                    / 10
+                )
                 any_hit.append(any(right))
                 # counted on every SAMPLE-th melody: an estimate
                 seen = keys[::SAMPLE]
@@ -365,6 +378,7 @@ def typed(index: Words, pool: dict[str, list[Step]], a: argparse.Namespace) -> N
             print(
                 f"| {size} intervals, {kind} | {len(precision)}"
                 f" | {statistics.mean(precision):.2f}"
+                f" | {statistics.mean(either):.2f}"
                 f" | {sum(any_hit) / len(any_hit):.2f}"
                 f" | {statistics.median(holders):.0f} |",
                 flush=True,

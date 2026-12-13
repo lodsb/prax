@@ -993,7 +993,8 @@ def melody(
     Each hit is one picture: its ``figure`` and ``doc``, its caption, and
     ``score``, 0 to 1, how much of the query's line occurs in it; ``also``
     lists other documents that print the same picture. No reader writes a
-    quarter tone yet, so a maqam's figure holds its Western rounding."""
+    quarter tone yet, so a maqam's figure holds its Western rounding; a
+    quarter-tone note of the query is also searched as either rounding."""
     params: dict[str, Any] = {"limit": limit}
     if figure is not None:
         params["figure"] = figure

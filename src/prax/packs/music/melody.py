@@ -16,6 +16,13 @@ exact run of a query is a phrase of tokens and a near one (a note misread,
 which spoils the tokens that hold it and leaves the rest) still ranks by
 BM25; ``align`` orders the best few by a local alignment of the steps.
 
+A query's quarter-tone notes are also searched as their Western readings
+(``turns``): a reading of maqam notation that lost a half-flat keeps the
+note a quarter tone up or down, and a person types the jins as it sounds
+(``4,3,3``). ``query_words`` asks for each reading's words, ``align`` takes
+the best reading of each note as it goes; the words kept are the line as
+read, so this needs no ``VERSION``.
+
 Pure: no prax module, no music21. A Turkish comma (a ninth of a whole tone)
 is rounded to the nearest quarter tone here; a reader that writes cents
 needs a finer unit, and the words a version of their own (``VERSION``).
@@ -31,6 +38,8 @@ from xml.etree import ElementTree
 VERSION = "melody1"
 SIZES = (3, 4, 5)
 MAX_STEP = 48  # quarter tones: two octaves; a wider leap is a reading's slip
+# a query's word is read at most this many quarter-tone notes ways (27 words)
+ROUNDED = 3
 _RHYTHM = "hijklmn"  # log2 of the ratio, -3 to 3
 
 Note = tuple[float | None, float]
@@ -132,6 +141,39 @@ def words(found: Sequence[Step], sizes: Sequence[int] = SIZES) -> list[str]:
     return out
 
 
+def turns(found: Sequence[Step]) -> list[tuple[int, ...]]:
+    """How far each note of a line may be from where its steps put it, in
+    quarter tones: a note a quarter tone off the line's Western notes as
+    written or either neighbour (``(0, -1, 1)``), any other as written. The
+    Western notes are the larger class of the line's pitches counted from
+    its first note, even or odd; when the two are equal, the first note's."""
+    pitch = [0, *itertools.accumulate(q for q, _ in found)]
+    odd = [p % 2 for p in pitch]
+    off = 1 if 2 * sum(odd) <= len(pitch) else 0
+    return [(0, -1, 1) if o == off else (0,) for o in odd]
+
+
+def query_words(found: Sequence[Step], *, rhythm: bool = True) -> list[str]:
+    """The words a search asks for: ``words`` of every reading of the
+    line's quarter-tone notes (``turns``), each window of words read so
+    when it holds ``ROUNDED`` of them or fewer, and as written otherwise;
+    the intervals alone (``mp``) unless ``rhythm``. Once each."""
+    turn = turns(found)
+    out: list[str] = []
+    for n in SIZES:
+        for i in range(len(found) - n + 1):
+            run = found[i : i + n]
+            notes = turn[i : i + n + 1]
+            if sum(len(t) > 1 for t in notes) > ROUNDED:
+                notes = [(0,)] * (n + 1)
+            for moved in itertools.product(*notes):
+                line = [
+                    (q + moved[k + 1] - moved[k], r) for k, (q, r) in enumerate(run)
+                ]
+                out.extend(w for w in words(line, (n,)) if rhythm or w[1] == "p")
+    return list(dict.fromkeys(out))
+
+
 def encode(found: Sequence[Step]) -> str:
     """Steps as a line a store keeps (``4:0 -2:1``), for ``align`` later."""
     return " ".join(f"{q}:{r}" for q, r in found)
@@ -176,19 +218,32 @@ def align(
     what the query would score against itself. A note misread spoils two
     neighbouring intervals, which this forgives where a token cannot. A
     match whose rhythm differs scores 0.5 less, unless ``rhythm`` is off
-    (a query of intervals alone)."""
+    (a query of intervals alone). A quarter-tone note of the query
+    (``turns``) is read as it is or as either neighbour, whichever aligns
+    best, so its two intervals match a Western reading of it whole; the
+    alignment keeps one row per reading of the query's note."""
     if not query or not target:
         return 0.0
+    turn = turns(query)
     best = 0.0
-    prev = [0.0] * (len(target) + 1)
-    for q, rq in query:
-        row = [0.0] * (len(target) + 1)
-        for j, (t, rt) in enumerate(target, 1):
-            d = abs(q - t)
-            s = 2.0 if d == 0 else 0.5 if d <= 2 else -1.0
-            if d == 0 and rhythm and rq != rt:
-                s -= 0.5
-            row[j] = max(0.0, prev[j - 1] + s, prev[j] - 1.5, row[j - 1] - 1.5)
-            best = max(best, row[j])
-        prev = row
+    # rows by the reading of the note the next interval starts from
+    prev = {a: [0.0] * (len(target) + 1) for a in turn[0]}
+    for i, (q, rq) in enumerate(query):
+        lifted = [max(col) for col in zip(*prev.values(), strict=True)]
+        rows: dict[int, list[float]] = {}
+        for b in turn[i + 1]:
+            ways = [(prev[a], q + b - a) for a in turn[i]]
+            row = [0.0] * (len(target) + 1)
+            for j, (t, rt) in enumerate(target, 1):
+                diag = 0.0
+                for before, e in ways:
+                    d = abs(e - t)
+                    s = 2.0 if d == 0 else 0.5 if d <= 2 else -1.0
+                    if d == 0 and rhythm and rq != rt:
+                        s -= 0.5
+                    diag = max(diag, before[j - 1] + s)
+                row[j] = max(diag, lifted[j] - 1.5, row[j - 1] - 1.5)
+                best = max(best, row[j])
+            rows[b] = row
+        prev = rows
     return best / (2.0 * len(query))

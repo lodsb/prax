@@ -38,6 +38,28 @@ def test_a_quarter_tone_is_an_odd_step() -> None:
     assert "mpu4u3u3" in melody.words(melody.steps(rast))
 
 
+def test_a_quarter_tone_is_searched_as_its_western_readings() -> None:
+    """A jins typed as it sounds finds the line a reader wrote of it, with
+    the half-flat kept or lost, whole; a line of no such reading does not."""
+    rast = [(4, 0), (3, 0), (3, 0)]  # C D E-half-flat F
+    assert melody.turns(rast) == [(0,), (0,), (0, -1, 1), (0,)]
+    assert melody.query_words(rast, rhythm=False) == [
+        "mpu4u3u3",
+        "mpu4u2u4",  # E flat
+        "mpu4u4u2",  # E
+    ]
+    flat, natural = [(4, 0), (2, 0), (4, 0)], [(2, 0), (4, 0), (4, 0), (2, 0)]
+    assert melody.align(rast, flat, rhythm=False) == 1.0
+    assert melody.align(rast, natural, rhythm=False) == 1.0
+    assert melody.align(rast, [(4, 0), (4, 0), (4, 0)], rhythm=False) < 1.0
+    # from the half-flat, the Western notes are the odd ones: it is the first
+    assert melody.turns([(3, 0), (4, 0), (4, 0)]) == [(0, -1, 1), (0,), (0,), (0,)]
+    # a Western line is as before: one reading, its own words
+    tune = melody.steps(TUNE)
+    assert set(melody.turns(tune)) == {(0,)}
+    assert set(melody.query_words(tune)) == set(melody.words(tune))
+
+
 def test_a_rest_lengthens_the_note_before_it() -> None:
     assert melody.steps([(60.0, 1.0), (None, 1.0), (62.0, 1.0), (64.0, 2.0)]) == [
         (4, -1),
