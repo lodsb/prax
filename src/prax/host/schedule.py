@@ -4,7 +4,7 @@
 on itself::
 
     schedule:
-      maintain: "03:30"                       # every pass (store.PASSES)
+      maintain: "03:30"                       # every pass (store.passes())
       backup:   {at: "04:30", archive: false}  # to paths.backup
       questions: "06:30"                      # the standing questions, the briefing
 

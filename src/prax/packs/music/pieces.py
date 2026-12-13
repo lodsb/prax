@@ -25,8 +25,8 @@ text, the count of their read figures or ``VERSION`` changed (``meta.pieces``),
 and makes the facts it finds there the ones live from ``PRODUCER``. It keeps
 the refs of the read figures under each title (``meta.pieces.figures``, by
 the work's name), so a melody search can keep to a maqam's pieces
-(``figures_in``): those of the facts live now, so a fact a person ended
-takes its figures out of the filter.
+(``figures_in``): through the facts live now, whoever stated them, so a
+person's correction of a piece's maqam moves its figures with it.
 """
 
 from __future__ import annotations
@@ -248,9 +248,7 @@ def backfill(con: Any) -> dict[str, int]:
     onto = ontology.current()
     counts = {"documents": 0, "due": 0, "not_music": 0, "titles": 0}
     counts |= {"added": 0, "kept": 0, "refused": 0, "existing": 0, "ended": 0}
-    marked = store.marked_documents(
-        con, kind="figure", key="notation", has="xml", stamp="pieces"
-    )
+    marked = store.marked_documents(con, key="notation", has="xml", stamp="pieces")
     for d in marked:
         counts["documents"] += 1
         meta = d["meta"]
@@ -303,24 +301,38 @@ def maqam_named(text: str, words: Names) -> str | None:
 
 
 def figures_in(con: Any, maqam: str) -> set[str]:
-    """The refs of the read figures under the titles of the pieces the
-    graph holds ``in_mode`` this maqam now (``PRODUCER``'s live facts, in
-    documents the viewer may see). A name the lexicon has no maqam for is
-    refused."""
+    """The refs of the read figures of the pieces the graph holds
+    ``in_mode`` this maqam now: every live fact of it, whoever stated it
+    (a title, a person's correction), in documents the viewer may see.
+    Each fact's piece is its canonical entity, and its figures are those
+    its document keeps under a name that entity answers to
+    (``meta.pieces.figures``), so a rename or a merge of the piece keeps
+    them. A fact sourced to no document has none. A name the lexicon has
+    no maqam for is refused."""
     words = names()
     name = maqam_named(maqam, words)
     if name is None:
         raise ValueError(f"no maqam called {maqam!r} in the music lexicon")
-    _, rel, dst = _REL
-    held: dict[int, Mapping[str, Any]] = {}
+    src, rel, dst = _REL
+    held: dict[int, dict[int, set[str]]] = {}
     out: set[str] = set()
-    for e in store.edges_into(con, rel, f"maqam {name}", dst, producer=PRODUCER):
-        doc, quote = e["source_doc"], e["evidence"]
-        if doc is None or not quote:
+    for e in store.edges_into(con, rel, f"maqam {name}", dst):
+        doc = e["source_doc"]
+        if doc is None:
             continue
         if doc not in held:
-            held[doc] = (store.get_meta(con, int(doc)).get("pieces") or {}).get(
-                "figures"
-            ) or {}
-        out.update(held[doc].get(_clean(quote), ()))
+            held[doc] = _pieces_of(con, int(doc), src)
+        out |= held[doc].get(int(e["src"]), set())
+    return out
+
+
+def _pieces_of(con: Any, doc: int, etype: str) -> dict[int, set[str]]:
+    """A document's figures by the canonical entity of the piece they are
+    kept under (``meta.pieces.figures``)."""
+    kept = (store.get_meta(con, doc).get("pieces") or {}).get("figures") or {}
+    out: dict[int, set[str]] = {}
+    for work, refs in kept.items():
+        entity = store.entity_answering(con, str(work), etype)
+        if entity is not None:
+            out.setdefault(entity, set()).update(str(r) for r in refs)
     return out

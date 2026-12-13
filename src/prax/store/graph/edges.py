@@ -35,6 +35,7 @@ from ..base import (
     domain_sets,
     hidden_documents,
     live,
+    marks,
     media_node_name,
     node_name_of,
     personal_sql,
@@ -666,17 +667,45 @@ def _fact_edges(
     the producer or it with a ``/`` suffix (the prompt's version:
     ``store.prompted``)."""
     a = _named(con, edge.src, edge.src_type, follow=True)
-    b = _named(con, edge.dst, edge.dst_type, follow=True)
-    if a is None or b is None:
+    if a is None:
         return []
-    srcs, dsts = sorted(with_aliases(con, [a])), sorted(with_aliases(con, [b]))
-    where = [
-        "e.valid_to IS NULL",
-        "e.rel = ?",
-        f"e.src IN ({','.join('?' * len(srcs))})",
-        f"e.dst IN ({','.join('?' * len(dsts))})",
-    ]
-    args: list[Any] = [edge.rel, *srcs, *dsts]
+    return _edges_named(
+        con,
+        edge.rel,
+        edge.dst,
+        edge.dst_type,
+        columns,
+        src=a,
+        source_doc=source_doc,
+        producer=producer,
+    )
+
+
+def _edges_named(
+    con: sqlite3.Connection,
+    rel: str,
+    dst: str,
+    dst_type: str,
+    columns: str,
+    *,
+    src: int | None = None,
+    source_doc: int | None = None,
+    producer: str | None = None,
+) -> list[sqlite3.Row]:
+    """The live ``rel`` edges into the thing ``dst`` names, under any name
+    of its group, from the entity ``src`` (any name of its group) or from
+    anything; ``_fact_edges`` says how a name is read, and what
+    ``source_doc`` and ``producer`` keep."""
+    b = _named(con, dst, dst_type, follow=True)
+    if b is None:
+        return []
+    dsts = sorted(with_aliases(con, [b]))
+    where = ["e.valid_to IS NULL", "e.rel = ?", f"e.dst IN ({marks(len(dsts))})"]
+    args: list[Any] = [rel, *dsts]
+    if src is not None:
+        srcs = sorted(with_aliases(con, [src]))
+        where.append(f"e.src IN ({marks(len(srcs))})")
+        args += srcs
     if source_doc is not None:
         where.append("e.source_doc = ?")
         args.append(source_doc)
@@ -803,32 +832,32 @@ def edges_into(
 ) -> list[dict[str, Any]]:
     """The live ``rel`` edges into the thing ``dst`` names, written under
     any name of its group (a name read as ``_fact_edges`` reads it), from
-    the documents the viewer may see: ``{id, source_doc, evidence}``,
-    oldest first; with ``producer``, one reader's (its ``prompted``
-    versions too). Which pieces are in a maqam, for ``melody(maqam=)``."""
-    b = _named(con, dst, dst_type, follow=True)
-    if b is None:
-        return []
-    dsts = sorted(with_aliases(con, [b]))
-    where = [
-        "e.valid_to IS NULL",
-        "e.rel = ?",
-        f"e.dst IN ({','.join('?' * len(dsts))})",
-    ]
-    args: list[Any] = [rel, *dsts]
-    if producer is not None:
-        where.append("(e.producer = ? OR substr(e.producer, 1, ?) = ?)")
-        args += [producer, len(producer) + 1, producer + "/"]
-    rows = con.execute(
-        "SELECT e.id, e.source_doc, e.evidence FROM edges e"
-        f" WHERE {' AND '.join(where)} ORDER BY e.id",
-        args,
-    ).fetchall()
+    the documents the viewer may see: ``{id, src, source_doc, evidence}``,
+    ``src`` the canonical entity it comes from, oldest first; with
+    ``producer``, one reader's (its ``prompted``
+    versions too). A derived edge one of whose premises the viewer may not
+    see is left out with them (``hidden_by_premise``). Which pieces are in
+    a maqam, for ``melody(maqam=)``."""
+    rows = _edges_named(
+        con,
+        rel,
+        dst,
+        dst_type,
+        "e.id, e.source_doc, e.evidence, e.src",
+        producer=producer,
+    )
     hidden = hidden_documents(con)
+    shown = [r for r in rows if r[1] is None or int(r[1]) not in hidden]
+    derived = hidden_by_premise(con, [int(r[0]) for r in shown], hidden)
     return [
-        {"id": int(r[0]), "source_doc": r[1], "evidence": r[2]}
-        for r in rows
-        if r[1] is None or int(r[1]) not in hidden
+        {
+            "id": int(r[0]),
+            "src": canonical_entity(con, int(r[3])),
+            "source_doc": r[1],
+            "evidence": r[2],
+        }
+        for r in shown
+        if int(r[0]) not in derived
     ]
 
 

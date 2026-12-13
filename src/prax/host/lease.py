@@ -27,7 +27,6 @@ the roles start as before.
 from __future__ import annotations
 
 import json
-import shlex
 import shutil
 import subprocess
 from collections.abc import Callable
@@ -69,10 +68,9 @@ STATUS_TIMEOUT_S = 10.0
 
 def command() -> list[str] | None:
     """The ``gpu`` command as an argv prefix, or None when there is none."""
-    own = _held("command", lambda: config.setting("host.broker_command", None, None))
+    own = _held("command", lambda: config.command("host.broker_command"))
     if own:
-        words = shlex.split(str(own))
-        return [str(Path(words[0]).expanduser()), *words[1:]]
+        return [str(Path(own[0]).expanduser()), *own[1:]]
     found = shutil.which("gpu")
     if found:
         return [found]

@@ -308,3 +308,22 @@ def test_a_pass_that_raises_leaves_the_others_to_run(
     row = store.list_jobs(con)["recent"][0]
     assert row["status"] == "failed"
     assert row["note"].startswith("PassesFailed: fields: KeyError")
+
+
+def test_a_packs_passes_run_where_the_host_runs_the_pack(
+    con: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A pack declares its maintenance passes (``Pack.passes``); a host
+    runs them after the core's only when it names the pack, and a pass of
+    a pack it does not run is refused by name (the review of 2026-12-13:
+    every host ran the music pack's two, a second a night)."""
+    monkeypatch.setenv("PRAX_PACKS", "maths")
+    assert "melodies" not in store.passes() and "pieces" not in store.passes()
+    with pytest.raises(ValueError, match="a pack this host does not run"):
+        store.maintain(con, only=["pieces"])
+    monkeypatch.setenv("PRAX_PACKS", "maths,music")
+    assert store.passes()[-2:] == ("melodies", "pieces")
+    assert store.passes()[: len(store.PASSES)] == store.PASSES
+    got = store.maintain(con, only=["pieces"])["pieces"]
+    assert got["documents"] == 0 and "seconds" in got
+    assert store.pass_notes()["pieces"].startswith("Read the titles")

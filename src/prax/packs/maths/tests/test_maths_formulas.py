@@ -107,16 +107,16 @@ def test_a_check_never_lands_on_a_formula_that_changed(
 
     def keep(mark: dict[str, Any]) -> int:
         marks = [{"chunk_id": chunk["chunk_id"], "mark": mark}]
-        return store.set_chunk_marks(con, marks, **formulas.MARK)
+        return store.set_chunk_marks(con, marks, key=formulas.KEY)
 
     assert keep(stale) == 0
     latex = str(chunk["data"]["latex"])
     assert keep({**stale, "sha": formulas.latex_sha(latex)}) == 1
     # only a key a pack declared is written, or asked for
     with pytest.raises(ValueError, match="no pack marks"):
-        store.set_chunk_marks(con, [], kind="formula", key="title", field="latex")
+        store.set_chunk_marks(con, [], key="title")
     with pytest.raises(ValueError, match="no pack marks"):
-        store.chunks_to_mark(con, kind="formula", key="meta", field="latex", version=1)
+        store.chunks_to_mark(con, key="meta", version=1)
 
 
 def test_a_batch_the_calculator_fails_on_is_judged_one_at_a_time(

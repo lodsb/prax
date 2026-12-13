@@ -37,6 +37,17 @@ _READ = (
 )
 
 
+def melody_match(words: list[str]) -> str:
+    """The FTS5 match expression for these melody words, any of them: a
+    word ``melody.words`` would not write is refused, so nothing else
+    reaches MATCH (CLAUDE.md, "Retrieval design"). The search's, and the
+    one ``eval_melody`` measures it with."""
+    bad = [w for w in words if not _WORD.fullmatch(w)]
+    if bad:
+        raise ValueError(f"not a melody word: {bad[0]!r}")
+    return " OR ".join(f'"{w}"' for w in dict.fromkeys(words))
+
+
 @_serialized
 def set_melodies(con: sqlite3.Connection, rows: list[dict[str, Any]]) -> int:
     """Keep each figure's melody (``{ref, xml, steps, words, version}``),
@@ -121,10 +132,7 @@ def melody_candidates(
     (the figures of a maqam's pieces, ``pieces.figures_in``)."""
     if not words or (refs is not None and not refs):
         return []
-    bad = [w for w in words if not _WORD.fullmatch(w)]
-    if bad:
-        raise ValueError(f"not a melody word: {bad[0]!r}")
-    expr = " OR ".join(f'"{w}"' for w in dict.fromkeys(words))
+    expr = melody_match(words)
     hidden = hidden_documents(con)
     among, args = "", [expr, skip_ref]
     if refs is not None:

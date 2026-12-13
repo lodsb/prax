@@ -38,7 +38,7 @@ from collections import Counter
 from collections.abc import Callable
 from typing import Any
 
-from prax import config
+from prax import config, packs
 from prax.graph import ontology
 from prax.ml import clusters, embeddings
 from prax.text import acronyms, dates, language, licences, quotes, schemaorg
@@ -140,11 +140,25 @@ PASSES = (
     "events",
     "facegroups",
     "versions",
-    "melodies",
-    "pieces",
 )
 # a pass only when named: the nightly has no reason to
 ON_REQUEST = ("rechunk", "rejudge", "vectors")
+
+
+def passes() -> tuple[str, ...]:
+    """The nightly's passes on this host: the core's (``PASSES``), then
+    those of the packs it runs (``Pack.passes``, ``packs:`` in prax.yaml),
+    so a host without the music pack runs no melody pass."""
+    own = tuple(packs.pack_passes(config.host_packs()))
+    return PASSES + tuple(p for p in own if p not in PASSES)
+
+
+def _runner(name: str) -> Callable[[sqlite3.Connection, Job], dict[str, Any]]:
+    """The function of a pass, the core's or a pack's."""
+    if name in _RUN:
+        return _RUN[name]
+    fn = packs.pass_function(packs.pack_passes(config.host_packs())[name])
+    return lambda con, job: dict(fn(con))
 
 
 @_serialized
@@ -1100,29 +1114,6 @@ def _versions(con: sqlite3.Connection, job: Job) -> dict[str, Any]:
     return find_versions(con)
 
 
-def _melodies(con: sqlite3.Connection, job: Job) -> dict[str, Any]:
-    """The melodies of the figures read into MusicXML that have none at
-    the music pack's current words (``prax.packs.music.tunes.backfill``,
-    plan item AZ 3): the readings filed before migration 80, and all of
-    them again after a change of ``melody.VERSION``. No model; a third of
-    a second when nothing is due."""
-    from prax.packs.music import tunes
-
-    return tunes.backfill(con)
-
-
-def _pieces(con: sqlite3.Connection, job: Job) -> dict[str, Any]:
-    """The maqam each piece a book of notation prints is in, read from its
-    title (``prax.packs.music.pieces.backfill``, plan item AZ 3): a
-    ``musical_work in_mode musical_mode`` fact a title, producer
-    ``titles``, in the documents with a read figure whose domains name
-    music. No model; a document is read again when its text, its count of
-    read figures or the reading's version changed."""
-    from prax.packs.music import pieces
-
-    return pieces.backfill(con)
-
-
 def _facegroups(con: sqlite3.Connection, job: Job) -> dict[str, Any]:
     """The faces that are probably one person, grouped again by density
     over the face vectors (``prax.ml.clusters``, HDBSCAN over each face's
@@ -1184,8 +1175,6 @@ _RUN = {
     "events": _events,
     "facegroups": _facegroups,
     "versions": _versions,
-    "melodies": _melodies,
-    "pieces": _pieces,
 }
 
 
@@ -1193,7 +1182,11 @@ def pass_notes() -> dict[str, str]:
     """Each pass and the first sentence of what it does, from its own
     docstring, for the Jobs view's list: said once, where the pass is."""
     out = {}
-    for name, fn in _RUN.items():
+    own = {
+        name: packs.pass_function(path)
+        for name, path in packs.pack_passes(config.host_packs()).items()
+    }
+    for name, fn in {**_RUN, **own}.items():
         # the docstring's markup is for the source, not the page
         doc = " ".join((fn.__doc__ or "").replace("`", "").split())
         out[name] = doc.split(". ")[0].rstrip(".") + "." if doc else ""
@@ -1210,11 +1203,17 @@ def maintain(
     """Run the maintenance passes (``PASSES``, or ``only`` those named —
     ``ON_REQUEST`` ones only that way) as one job; returns what each did
     and how long it took."""
-    chosen = list(only) if only else list(PASSES)
-    unknown = [p for p in chosen if p not in _RUN]
+    known = passes()
+    chosen = list(only) if only else list(known)
+    unknown = [p for p in chosen if p not in (*known, *ON_REQUEST)]
+    elsewhere = [p for p in unknown if p in packs.pack_passes()]
+    if elsewhere:
+        raise ValueError(
+            f"{elsewhere}: a pass of a pack this host does not run (packs:)"
+        )
     if unknown:
         raise ValueError(
-            f"no such pass: {unknown}; passes are {PASSES} and {ON_REQUEST}"
+            f"no such pass: {unknown}; passes are {known} and {ON_REQUEST}"
         )
     if job is not None:
         return _run(con, chosen, job, log)
@@ -1247,7 +1246,7 @@ def _run(
         t0 = time.monotonic()
         job.update(note=name)
         try:
-            result = _RUN[name](con, job)
+            result = _runner(name)(con, job)
         except Exception as exc:  # noqa: BLE001 - logged, named, raised after the rest
             _log.exception("maintenance pass %s failed", name)
             result = {"error": f"{type(exc).__name__}: {exc}"}

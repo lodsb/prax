@@ -8,7 +8,7 @@ prompt would otherwise be some 80% longer, and its reading due again)."""
 
 from __future__ import annotations
 
-from prax.packs.base import Pack
+from prax.packs.base import ChunkMark, Pack
 
 MANIFEST = Pack(
     name="music",
@@ -17,8 +17,11 @@ MANIFEST = Pack(
     lexicon="lexicon.yaml",
     # a figure of notation read into MusicXML (plan item AZ 2): homr, with
     # Audiveris's agreement as its confidence, on a host that names the pack
-    chunk_marks={"notation": ""},
-    mark_fields={"notation": "ref"},
+    chunk_marks={"notation": ChunkMark("figure", "ref")},
+    passes={
+        "melodies": "prax.packs.music.tunes:backfill",
+        "pieces": "prax.packs.music.pieces:backfill",
+    },
     steps={"notation": "prax.packs.music.notation"},
     watched=("notation",),
     settings="music",

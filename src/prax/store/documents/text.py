@@ -319,13 +319,11 @@ def _carry_marks(con: sqlite3.Connection, doc_id: int, rows: list[_Row]) -> list
     """The new rows with the packs' marks of the old chunks put back
     (``set_chunk_marks``). A mark goes to a new chunk of its kind whose
     ``data`` holds, under the key its pack says the mark is made of
-    (``Pack.mark_fields``), the value its ``sha`` was made of: the same
+    (its ``ChunkMark.field``), the value its ``sha`` was made of: the same
     figure's ref, the same formula's LaTeX, whatever else changed around
     it. Any other value that happens to be equal (a tag that reads like
     another formula's LaTeX) carries nothing (the review of 2026-12-13)."""
-    made_of = {
-        k: f for k in packs.chunk_mark_keys() if (f := packs.chunk_mark_field(k))
-    }
+    made_of = {k: packs.chunk_mark(k).field for k in packs.chunk_mark_keys()}
     # (kind, key) -> sha -> the mark
     held: dict[tuple[str, str], dict[str, dict[str, Any]]] = {}
     for r in con.execute(
@@ -509,20 +507,15 @@ def set_chunk_marks(
     con: sqlite3.Connection,
     marks: list[dict[str, Any]],
     *,
-    kind: str,
     key: str,
-    field: str,
 ) -> int:
     """Keep a pack's mark on each chunk (``{chunk_id, mark}``) as its
     ``data.<key>``, a key a pack declared (``Pack.chunk_marks``). A chunk
-    not of ``kind``, gone, or whose ``data.<field>`` is not what the
+    not of the mark's kind, gone, or whose ``data.<field>`` is not what the
     mark's ``sha`` was made of (a re-chunk reuses ids) is skipped.
     Returns how many were kept."""
-    if key not in packs.chunk_mark_keys():
-        raise ValueError(f"no pack marks chunks under {key!r}")
-    made_of = packs.chunk_mark_field(key)
-    if field != made_of:
-        raise ValueError(f"a mark under {key!r} is made of data.{made_of}, not {field}")
+    declared = packs.chunk_mark(key)
+    kind, field = declared.kind, declared.field
     n = 0
     for m in marks:
         row = con.execute(

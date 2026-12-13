@@ -16,7 +16,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from prax import store, work, worker
+from prax import config, store, work, worker
 from prax.packs.music import notation
 from prax.parsers import queue
 from prax.steps.base import Pass
@@ -290,4 +290,4 @@ def test_a_broken_reader_marks_nothing(
 def test_a_reader_command_keeps_its_paths(
     raw: object, posix: bool, argv: list[str] | None
 ) -> None:
-    assert notation._command(raw, posix=posix) == argv
+    assert config.split_command(raw, posix=posix) == argv

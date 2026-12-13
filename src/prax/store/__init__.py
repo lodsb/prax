@@ -668,6 +668,7 @@ from .maintain import (  # noqa: F401
     PASSES,
     maintain,
     pass_notes,
+    passes,
 )
 from .pages import (  # noqa: F401
     PAGE_AUTHORS,
@@ -771,6 +772,7 @@ from .retrieval import (  # noqa: F401
     match_settings,
     melodies_unindexed,
     melody_candidates,
+    melody_match,
     melody_of_figure,
     merge_vectors,
     newest_chunk,

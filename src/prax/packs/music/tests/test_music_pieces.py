@@ -179,9 +179,27 @@ def test_a_melody_search_keeps_to_a_maqam(client: TestClient) -> None:
         "/melody", params={"intervals": "4,4,2", "maqam": "x"}, headers=admin
     )
     assert got.status_code == 400
-    # a fact a person ends takes its figures out
+    # a person corrects the Rast piece to Saba: its figures move with it
     (edge,) = store.edges_into(
         con, "in_mode", "maqam Rast", "musical_mode", producer=pieces.PRODUCER
     )
     assert store.end_edge(con, edge["id"], run="human")
     assert found(maqam="Rast") == []
+    store.link(
+        con,
+        store.Edge(
+            "Bashraf maqam Rast",
+            "musical_work",
+            "in_mode",
+            "maqam Saba",
+            "musical_mode",
+        ),
+        source_doc=rast,
+        producer="human",
+    )
+    assert found(maqam="Saba") == [fig_r]
+    # a piece renamed keeps its figures
+    work = store.entity_answering(con, "Sama'i Bayati", "musical_work")
+    assert work is not None
+    assert store.rename_entity(con, work, "Sama'i Bayati (Jamil Bashir)") == "renamed"
+    assert found(maqam="Bayati") == [fig_b]

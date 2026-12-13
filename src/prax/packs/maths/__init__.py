@@ -4,7 +4,7 @@ definitions) waits until an extraction measures a need for one."""
 
 from __future__ import annotations
 
-from prax.packs.base import Pack
+from prax.packs.base import ChunkMark, Pack
 
 # The surfer's maths step is one JSON object (AD2, 2026-10-02): under a
 # local model's grammar it can only be written so that it parses, which
@@ -73,8 +73,11 @@ MANIFEST = Pack(
     tool_help={"maths": HELP},
     tool_grammar={"maths": GRAMMAR.strip()},
     answer_check="prax.packs.maths.check:check_answer",
-    chunk_marks={"check": "prax.packs.maths.formulas:nearby_note"},
-    mark_fields={"check": "latex"},
+    chunk_marks={
+        "check": ChunkMark(
+            "formula", "latex", note="prax.packs.maths.formulas:nearby_note"
+        )
+    },
     answer_prompt=ANSWER_PROMPT,
     # every display formula read once and its chain judged (AD2, step 4)
     steps={"equations": "prax.packs.maths.formulas"},

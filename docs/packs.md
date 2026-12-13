@@ -124,15 +124,22 @@ MANIFEST = Pack(
     kinds=(),  # new chunk kinds; maths adds data to `formula`
     aside=(),  # kinds kept out of vectors and search
     steps={"sympy": "prax.packs.maths.parse"},
+    # maintenance passes of its own: run after the core's by `prax maintain`
+    # on a host that names the pack (the music pack's melodies and pieces)
+    passes={},
     watched=(),  # steps a worker runs unasked
     tools={"maths": "prax.packs.maths.tool:surf_maths"},
     tool_help={"maths": "maths: {...}   check ..."},  # the prompt's lines
     tool_grammar={"maths": "maths ::= ..."},  # GBNF its step is written to
     answer_check="prax.packs.maths.check:check_answer",  # run on a tool answer
     answer_prompt="...",  # the words about the tools' results
-    # what it keeps on a chunk's data, and the note a nearby equation gets
-    chunk_marks={"check": "prax.packs.maths.formulas:nearby_note"},
-    mark_fields={"check": "latex"},  # the key of data each mark is made of
+    # what it keeps on a chunk's data: the kind of chunk, the key of data
+    # each mark is made of, and the note a nearby equation gets
+    chunk_marks={
+        "check": ChunkMark(
+            "formula", "latex", note="prax.packs.maths.formulas:nearby_note"
+        )
+    },
     extra=None,  # the pyproject extra it needs, if any
     settings="maths",  # its section in prax.yaml
 )
@@ -148,18 +155,20 @@ ANTLR 4.11, and OCR pins 4.9, so its calculator is a subprocess of the
 interpreter `maths.python` names, and its `extra` is none. The real
 manifest is `src/prax/packs/maths/__init__.py`.
 
-A pack marks chunks through one generic pair of the store. Its step asks
-`store.chunks_to_mark(kind=, key=, field=, version=)` for the chunks of
-a kind whose `data.<key>` is missing or of another version, and posts
-its marks to `store.set_chunk_marks`. Each mark may carry the `sha` of
+A pack marks chunks through one generic pair of the store, named by the
+mark's key alone: the manifest's `ChunkMark` (`prax.packs.base`) says
+which kind of chunk the mark is kept on and which `data.<field>` it is
+made of, and the store reads both from there (`packs.chunk_mark`). Its
+step asks `store.chunks_to_mark(key=, version=)` for the chunks of that
+kind whose `data.<key>` is missing or of another version, and posts its
+marks to `store.set_chunk_marks(key=)`. Each mark may carry the `sha` of
 the `data.<field>` it was made of; a chunk whose field changed since is
 skipped. Both refuse a key no pack declares in `chunk_marks`, so a pack
-cannot write over the core's own keys, and a `field` other than the one
-its `mark_fields` names. `chunks_to_mark(words=)` hands out
+cannot write over the core's own keys. `chunks_to_mark(words=)` hands out
 only the chunks whose text matches one of those phrases, through the
 full-text index. A re-read or a rechunk keeps a mark that carries its
 `sha`. It puts the mark on the new chunk of the same kind whose
-`data.<field>` (`mark_fields`) still holds the value the `sha` was made
+`data.<field>` (the `ChunkMark`'s) still holds the value the `sha` was made
 of (`_carry_marks` in `store.documents.text`). An equal value under
 another key carries nothing. `store.equations_near` returns the declared
 marks of each equation, and the answer's bundle prints what the pack's

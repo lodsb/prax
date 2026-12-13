@@ -288,7 +288,7 @@ def test_every_key_the_code_reads_is_in_the_table() -> None:
     import ast
 
     root = Path(__file__).resolve().parents[1] / "src" / "prax"
-    readers = {"setting", "number", "whole", "flag", "words", "mode"}
+    readers = {"setting", "number", "whole", "flag", "words", "mode", "command"}
     read: set[str] = set()
     for p in root.rglob("*.py"):
         for node in ast.walk(ast.parse(p.read_text(encoding="utf-8"))):

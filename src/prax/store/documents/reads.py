@@ -578,26 +578,22 @@ def _equation_head(data: str | None, text: str) -> str:
 def chunks_to_mark(
     con: sqlite3.Connection,
     *,
-    kind: str,
     key: str,
-    field: str,
     version: int,
     limit: int = 50,
     skip: tuple[int, ...] = (),
     words: tuple[str, ...] = (),
 ) -> list[dict[str, Any]]:
-    """Chunks of ``kind`` with a ``data.<field>`` that a pack has not
-    marked at this ``version`` (``data.<key>.v``): ``{chunk_id, doc_id,
+    """The chunks a pack's mark under ``key`` is kept on (its kind, with a
+    ``data.<field>``, ``packs.chunk_mark``) that it has not marked at this
+    ``version`` (``data.<key>.v``): ``{chunk_id, doc_id,
     value}``, oldest first. A re-chunk drops a mark, and the chunk comes
     back here (the maths pack's check of a formula's LaTeX). ``words``
     keeps the chunks whose text holds one of these phrases, through the
     full-text index (the music pack's figures that are notation: 0.6 s
     over 161,739 figures, where a LIKE scan took 10 s)."""
-    if key not in packs.chunk_mark_keys():
-        raise ValueError(f"no pack marks chunks under {key!r}")
-    made_of = packs.chunk_mark_field(key)
-    if field != made_of:
-        raise ValueError(f"a mark under {key!r} is made of data.{made_of}, not {field}")
+    declared = packs.chunk_mark(key)
+    kind, field = declared.kind, declared.field
     # leased chunks left out; "NOT IN (NULL)" would leave out everything
     gaps = f" AND id NOT IN ({','.join('?' * len(skip))})" if skip else ""
     phrases = [" ".join(w.replace('"', " ").split()) for w in words]
@@ -625,16 +621,15 @@ def chunks_to_mark(
 
 
 def marked_documents(
-    con: sqlite3.Connection, *, kind: str, key: str, has: str, stamp: str
+    con: sqlite3.Connection, *, key: str, has: str, stamp: str
 ) -> list[dict[str, Any]]:
-    """The live documents with a chunk of ``kind`` whose pack mark
-    ``data.<key>`` holds ``has`` (the notation mark's ``xml``: a figure
+    """The live documents with a chunk whose pack mark ``data.<key>``
+    holds ``has`` (the notation mark's ``xml``: a figure
     read into MusicXML), and those a pass stamped before
     (``meta.<stamp>``), which may hold none now: ``{doc_id, text_hash,
     meta, marked}``, ``marked`` how many such chunks, by document id.
     0.4 s over 161,739 figures (2026-12-13)."""
-    if key not in packs.chunk_mark_keys():
-        raise ValueError(f"no pack marks chunks under {key!r}")
+    kind = packs.chunk_mark(key).kind
     rows = con.execute(
         "SELECT d.id, d.text_hash, d.meta, coalesce(m.n, 0) AS n FROM documents d"
         " LEFT JOIN (SELECT doc_id, count(*) AS n FROM chunks WHERE kind = ?"

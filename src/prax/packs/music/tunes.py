@@ -18,11 +18,14 @@ quarter-tone notes are searched as written and as their Western readings
 from __future__ import annotations
 
 import sqlite3
-from typing import Any
+from collections.abc import Hashable, Sequence
+from typing import Any, TypeVar
 
 from prax import store
 
 from . import melody
+
+K = TypeVar("K", bound=Hashable)  # what a caller keys its candidates by
 
 CANDIDATES = 50  # melodies the index hands to the alignment
 CAPTION = 120  # characters of a figure's caption in a hit
@@ -127,7 +130,7 @@ def search(
             raise ValueError(f"a run of {MAX_TYPED} intervals at most")
     if len(query) < MIN_STEPS:
         raise ValueError(f"a melody needs {MIN_STEPS} intervals or more")
-    words = melody.query_words(query, rhythm=rhythm, limit=MAX_WORDS)
+    words = query_words(query, rhythm=rhythm)
     refs = None
     if maqam is not None:
         from prax.packs.music import pieces
@@ -146,14 +149,35 @@ def search(
             "figure": c["chunk_id"],
             "doc": c["doc_id"],
             "ref": c["ref"],
-            "score": round(
-                melody.align(query, melody.decode(c["steps"]), rhythm=rhythm), 3
-            ),
             "caption": " ".join(c["caption"].split())[:CAPTION],
             "also": [],
+            "steps": melody.decode(c["steps"]),
         }
-    ranked = sorted(hits.values(), key=lambda h: -h["score"])[:limit]
-    for h in ranked:
-        if not h["also"]:
-            del h["also"]
+    ranked = []
+    for ref, score in rank(
+        query, [(r, h.pop("steps")) for r, h in hits.items()], rhythm=rhythm
+    )[:limit]:
+        hit = hits[ref] | {"score": score}
+        if not hit["also"]:
+            del hit["also"]
+        ranked.append(hit)
     return {"steps": len(query), "candidates": len(hits), "hits": ranked}
+
+
+def query_words(query: Sequence[melody.Step], *, rhythm: bool) -> list[str]:
+    """The words a search asks the index for (``MAX_WORDS`` at most): the
+    search's, and ``eval_melody``'s."""
+    return melody.query_words(query, rhythm=rhythm, limit=MAX_WORDS)
+
+
+def rank(
+    query: Sequence[melody.Step],
+    found: Sequence[tuple[K, Sequence[melody.Step]]],
+    *,
+    rhythm: bool,
+) -> list[tuple[K, float]]:
+    """The candidates (key, steps), in the index's order, by their score
+    (``melody.align``, three places), best first; a tie keeps the index's
+    order. The search's, and ``eval_melody``'s."""
+    scored = [(k, round(melody.align(query, s, rhythm=rhythm), 3)) for k, s in found]
+    return sorted(scored, key=lambda ks: -ks[1])

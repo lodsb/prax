@@ -284,9 +284,7 @@ def test_a_pack_s_mark_outlives_a_re_read(con: sqlite3.Connection) -> None:
     kept = store.set_chunk_marks(
         con,
         [{"chunk_id": fig["chunk_id"], "mark": mark}],
-        kind="figure",
         key="notation",
-        field="ref",
     )
     assert kept == 1
 
@@ -311,9 +309,7 @@ def test_a_pack_s_mark_outlives_a_re_read(con: sqlite3.Connection) -> None:
     kept = store.set_chunk_marks(
         con,
         [{"chunk_id": c["chunk_id"], "mark": mark} for c in _figures(con, doc_id)],
-        kind="figure",
         key="notation",
-        field="ref",
     )
     other = "ab" * 32
     store.index_text(
@@ -325,8 +321,8 @@ def test_a_pack_s_mark_outlives_a_re_read(con: sqlite3.Connection) -> None:
         c["data"]["ref"]: c["data"].get("notation") for c in _figures(con, doc_id)
     }
     assert by_ref == {ref: mark, other: None}
-    with pytest.raises(ValueError, match="made of data.ref"):
-        store.set_chunk_marks(con, [], kind="figure", key="notation", field="caption")
+    with pytest.raises(ValueError, match="no pack marks"):
+        store.set_chunk_marks(con, [], key="caption")
 
 
 def _figures(con: sqlite3.Connection, doc_id: int) -> list[dict[str, Any]]:

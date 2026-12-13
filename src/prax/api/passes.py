@@ -54,7 +54,7 @@ def run_as_job(
 
 
 def start_maintain(con: Any, only: list[str] | None) -> dict[str, Any]:
-    chosen = [p for p in (only or []) if p] or list(store.PASSES)
+    chosen = [p for p in (only or []) if p] or list(store.passes())
     job = store.Job(con, "maintain", note=", ".join(chosen))
     run_as_job(job, lambda own, mine: store.maintain(own, only=chosen, job=mine))
     return {"job": job.id, "passes": chosen}

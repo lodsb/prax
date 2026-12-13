@@ -56,10 +56,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from prax.packs.music import melody
+from prax import store
+from prax.packs.music import melody, tunes
 from prax.packs.music.melody import Note, Step
 
-CANDIDATES = 50  # as tunes.CANDIDATES
+CANDIDATES = tunes.CANDIDATES
 LENGTHS = (8, 12, 16)
 BRUTE_LENGTHS = (8, 12)  # where the candidates lose the source
 PROCESSES = 6  # for the brute force; the notation step has four cores
@@ -137,13 +138,15 @@ class Words:
             (len(self.ids), " ".join(melody.words(steps))),
         )
 
-    def candidates(self, query: Sequence[Step]) -> list[str]:
-        words = melody.query_words(query)
+    def candidates(self, query: Sequence[Step], rhythm: bool = True) -> list[str]:
+        """The best ``CANDIDATES`` by BM25, as ``store.melody_candidates``
+        asks its index (the same words and the same match expression)."""
+        words = tunes.query_words(query, rhythm=rhythm)
         if not words:
             return []
         rows = self.con.execute(
             "SELECT rowid FROM m WHERE m MATCH ? ORDER BY bm25(m) LIMIT ?",
-            (" OR ".join(f'"{w}"' for w in words), CANDIDATES),
+            (store.melody_match(words), CANDIDATES),
         )
         return [self.ids[r[0] - 1] for r in rows]
 
@@ -152,7 +155,7 @@ def ranked(
     query: Sequence[Step], found: list[str], pool: dict[str, list[Step]]
 ) -> list[str]:
     """The candidates by ``melody.align``, as ``tunes.search`` orders them."""
-    return sorted(found, key=lambda k: -melody.align(query, pool[k]))
+    return [k for k, _ in tunes.rank(query, [(k, pool[k]) for k in found], rhythm=True)]
 
 
 Tone = tuple[float, float]  # a pitched note: no rest in a fragment
@@ -355,17 +358,15 @@ def typed(index: Words, pool: dict[str, list[Step]], a: argparse.Namespace) -> N
                     query[j] = (query[j][0] + d, 0)
                     query[j + 1] = (query[j + 1][0] - d, 0)
                     other[j], other[j + 1] = run[j] + 2 * d, run[j + 1] - 2 * d
-                words = melody.query_words(query, rhythm=False)
-                if not words:
+                found = index.candidates(query, rhythm=False)
+                if not found:
                     continue
-                rows = index.con.execute(
-                    "SELECT rowid FROM m WHERE m MATCH ? ORDER BY bm25(m) LIMIT ?",
-                    (" OR ".join(f'"{w}"' for w in words), CANDIDATES),
-                )
-                found = [index.ids[r[0] - 1] for r in rows]
-                top = sorted(
-                    found, key=lambda k: -melody.align(query, pool[k], rhythm=False)
-                )[:10]
+                top = [
+                    k
+                    for k, _ in tunes.rank(
+                        query, [(k, pool[k]) for k in found], rhythm=False
+                    )
+                ][:10]
                 right = [_holds(pool[k], run) for k in top]
                 precision.append(sum(right) / 10)
                 either.append(

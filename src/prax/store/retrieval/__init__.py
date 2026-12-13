@@ -141,6 +141,7 @@ from .legs import (  # noqa: F401
 from .melodies import (  # noqa: F401
     melodies_unindexed,
     melody_candidates,
+    melody_match,
     melody_of_figure,
     prune_melodies,
     set_melodies,

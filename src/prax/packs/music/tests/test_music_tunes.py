@@ -68,9 +68,7 @@ def _read(con: sqlite3.Connection, chunk: int, ref: str, xml: str | None) -> Non
     store.set_chunk_marks(
         con,
         [{"chunk_id": chunk, "mark": mark}],
-        kind="figure",
         key="notation",
-        field="ref",
     )
 
 

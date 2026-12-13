@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import shlex
 import time
 from collections.abc import Iterator
 from contextvars import ContextVar
@@ -376,6 +377,26 @@ def host_packs() -> list[str]:
     """The packs whose capability this host runs (``packs:``,
     docs/packs.md); ``PRAX_PACKS`` overrides it for one run."""
     return words("packs", "PRAX_PACKS")
+
+
+def split_command(raw: object, posix: bool = os.name != "nt") -> list[str] | None:
+    """A command setting as its argv, or None for none: a YAML list as it
+    is, a string split as its platform's shell would, so a Windows path
+    keeps its backslashes (a quoted word loses its quotes). One reader for
+    every command a host names (``music.homr``, ``host.broker_command``):
+    POSIX ``shlex`` made ``C:\\homr\\homr.exe`` ``C:homrhomr.exe``."""
+    if not raw:
+        return None
+    if isinstance(raw, (list, tuple)):
+        return [str(w) for w in raw]
+    if posix:
+        return shlex.split(str(raw))
+    return [w.strip('"') for w in shlex.split(str(raw), posix=False)]
+
+
+def command(dotted: str, env: str | None = None) -> list[str] | None:
+    """A command setting (``split_command``), by dotted path."""
+    return split_command(setting(dotted, env, None))
 
 
 def words(

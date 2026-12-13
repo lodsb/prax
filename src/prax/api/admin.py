@@ -41,7 +41,7 @@ def heal_apply(req: HealReq, request: Request) -> dict[str, Any]:
 
 
 class MaintainReq(BaseModel):
-    only: list[str] | None = None  # store.PASSES; None: every pass
+    only: list[str] | None = None  # store.passes(); None: every pass
 
 
 @router.post("/maintain")
@@ -50,12 +50,13 @@ def maintain_start(req: MaintainReq, request: Request) -> dict[str, Any]:
     fields, the domain rules over documents without a set, the duplicate
     captures — what the store does to itself without a model or a
     decision. A job on a thread of its own; poll ``GET /jobs/{id}``."""
-    chosen = [p for p in (req.only or []) if p] or list(store.PASSES)
-    unknown = [p for p in chosen if p not in store.PASSES + store.ON_REQUEST]
+    known = store.passes()
+    chosen = [p for p in (req.only or []) if p] or list(known)
+    unknown = [p for p in chosen if p not in known + store.ON_REQUEST]
     if unknown:
         raise HTTPException(
             400,
-            f"no such pass: {unknown}; passes are {store.PASSES},"
+            f"no such pass: {unknown}; passes are {known},"
             f" on request {store.ON_REQUEST}",
         )
     return passes.start_maintain(_con(request), chosen)
@@ -123,14 +124,15 @@ def maintenance(request: Request) -> dict[str, Any]:
         return got
 
     jobs = [entry(first)]
-    for name in (*store.PASSES, *store.ON_REQUEST):
+    nightly = store.passes()
+    for name in (*nightly, *store.ON_REQUEST):
         jobs.append(
             {
                 "name": name,
                 "what": notes.get(name, ""),
-                "at": at("maintain") if name in store.PASSES else None,
+                "at": at("maintain") if name in nightly else None,
                 # the nightly's passes run inside it; the others only asked for
-                "part_of": "maintain" if name in store.PASSES else None,
+                "part_of": "maintain" if name in nightly else None,
                 "on_request": name in store.ON_REQUEST,
                 "last": last("maintain") if name in store.ON_REQUEST else None,
                 "start": None

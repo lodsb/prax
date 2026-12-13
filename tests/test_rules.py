@@ -468,3 +468,40 @@ def test_the_rule_pass_derives_no_specializes_of_its_own_type(
     derived = {(a, b) for a, b, p in _live(con, "specializes") if p.startswith("rule:")}
     assert derived == set()
     assert (out["premises"], out["ended"], out["refused"]) == (3, 2, 1)
+
+
+def test_edges_into_a_thing_keep_to_what_the_viewer_may_see(
+    con: sqlite3.Connection,
+) -> None:
+    """``store.edges_into`` leaves out an edge of a document the viewer may
+    not see, and a derivation that stands on one (the review of
+    2026-12-13: its first form looked at the edge's own document only). A
+    token of the research module does not see a kitchen document."""
+    research = store.ingest_text(con, "an open text about the lab " * 10)["doc_id"]
+    kitchen = store.ingest_text(con, "a text about the canteen " * 10)["doc_id"]
+    store.set_domains(con, research, ["research"])
+    store.set_domains(con, kitchen, ["kitchen"])
+    _part_of(con, "Lab", "Department", research)
+    _part_of(con, "Department", "University", kitchen)
+    _part_of(con, "Faculty", "University", research)
+    store.derive_rules(con)
+
+    def into() -> list[str]:
+        got = store.edges_into(con, "part_of", "University", "organization")
+        ids = [e["id"] for e in got]
+        return sorted(
+            str(r[0])
+            for r in con.execute(
+                "SELECT s.name FROM edges e JOIN entities s ON s.id = e.src"
+                f" WHERE e.id IN ({','.join('?' * len(ids))})",
+                ids,
+            )
+        )
+
+    assert into() == ["Department", "Faculty", "Lab"]  # Lab's is derived
+    viewer = store.Viewer(name="t", domains=frozenset({"research"}), personal=False)
+    token = store.VIEWER.set(viewer)
+    try:
+        assert into() == ["Faculty"]
+    finally:
+        store.VIEWER.reset(token)

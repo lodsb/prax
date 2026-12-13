@@ -11,6 +11,20 @@ from dataclasses import dataclass, field
 
 
 @dataclass(frozen=True)
+class ChunkMark:
+    """A mark a pack keeps on chunks of ``kind``: ``field``, the key of the
+    chunk's ``data`` its ``sha`` is made of (a figure's ``ref``, a formula's
+    ``latex``), which says the mark still belongs to the chunk and to the
+    new one after a rechunk; ``note``, the "module:function" that says it
+    beside a nearby equation in an answer's bundle, or "" for none (the
+    maths pack's ``check``)."""
+
+    kind: str
+    field: str
+    note: str = ""
+
+
+@dataclass(frozen=True)
 class Pack:
     """One domain: its knowledge, composed on every host, and its
     capability, run on a host that names the pack in ``packs:``."""
@@ -28,6 +42,10 @@ class Pack:
     kinds: tuple[str, ...] = ()  # new chunk kinds
     aside: tuple[str, ...] = ()  # kinds kept out of vectors and search
     steps: dict[str, str] = field(default_factory=dict)  # step -> its module
+    # maintenance pass -> the "module:function" it runs, given the store's
+    # connection, returning what it did: a pass of ``prax maintain`` on a
+    # host that names the pack, after the core's (``store.passes``)
+    passes: dict[str, str] = field(default_factory=dict)
     watched: tuple[str, ...] = ()  # steps a worker runs unasked
     tools: dict[str, str] = field(default_factory=dict)  # tool -> "module:function"
     # tool -> the line the surfer's prompt shows for it, as the core's actions
@@ -41,15 +59,9 @@ class Pack:
     # the words the answer is given about the tools' results, used only
     # when an answer has results (the maths pack's calculator)
     answer_prompt: str | None = None
-    # what the pack keeps on a chunk, under a key of its ``data`` (written
-    # by its step through ``store.set_chunk_marks``), and the
-    # "module:function" that says it beside a nearby equation in an
-    # answer's bundle, or "" for none (the maths pack's ``check``)
-    chunk_marks: dict[str, str] = field(default_factory=dict)
-    # each mark's key -> the key of the chunk's ``data`` its ``sha`` is made
-    # of (a figure's ``ref``, a formula's ``latex``): what says a mark still
-    # belongs to a chunk, and to the new one after a rechunk
-    mark_fields: dict[str, str] = field(default_factory=dict)
+    # what the pack keeps on a chunk, by the key of its ``data`` it is kept
+    # under (written by its step through ``store.set_chunk_marks``)
+    chunk_marks: dict[str, ChunkMark] = field(default_factory=dict)
     extra: str | None = None  # the pyproject extra it needs
     settings: str | None = None  # its section in prax.yaml
     # the keys that section may hold (``config.KEYS``); any other is refused

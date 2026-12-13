@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from prax.errors import NotFound
-from prax.packs.base import Pack
+from prax.packs.base import ChunkMark, Pack
 from prax.packs.computing import MANIFEST as COMPUTING
 from prax.packs.craft import MANIFEST as CRAFT
 from prax.packs.maths import MANIFEST as MATHS
@@ -103,17 +103,30 @@ def chunk_mark_keys() -> tuple[str, ...]:
     return tuple(k for p in PACKS for k in p.chunk_marks)
 
 
-def chunk_mark_field(key: str) -> str | None:
-    """The key of a chunk's ``data`` that a mark under ``key`` is made of
-    (``Pack.mark_fields``), or None for a key no pack declares."""
+def chunk_mark(key: str) -> ChunkMark:
+    """The mark a pack keeps under ``key`` of a chunk's ``data``
+    (``Pack.chunk_marks``); a key no pack declares is refused."""
     for p in PACKS:
-        if key in p.mark_fields:
-            return p.mark_fields[key]
-    return None
+        if key in p.chunk_marks:
+            return p.chunk_marks[key]
+    raise ValueError(f"no pack marks chunks under {key!r}")
 
 
 def setting_sections() -> tuple[str, ...]:
     return tuple(p.settings for p in PACKS if p.settings)
+
+
+def pack_passes(chosen: Iterable[str] | None = None) -> dict[str, str]:
+    """Each maintenance pass a pack declares (``Pack.passes``), by name:
+    its "module:function". Of the packs a host runs, or with no ``chosen``
+    of every pack (to name a pass this host does not run)."""
+    packs = PACKS if chosen is None else running(chosen)
+    return {name: path for p in packs for name, path in p.passes.items()}
+
+
+def pass_function(path: str) -> Any:
+    """A pack pass's function, imported now."""
+    return _resolve(path)
 
 
 def running(chosen: Iterable[str]) -> list[Pack]:
@@ -163,10 +176,10 @@ def mark_notes(chosen: Iterable[str]) -> dict[str, Any]:
     """Of the packs a host runs, each chunk mark's note function, imported
     now: a mark in, a few words for the answer's bundle (or None) out."""
     return {
-        key: _resolve(path)
+        key: _resolve(mark.note)
         for p in running(chosen)
-        for key, path in p.chunk_marks.items()
-        if path
+        for key, mark in p.chunk_marks.items()
+        if mark.note
     }
 
 

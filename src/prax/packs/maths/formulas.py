@@ -21,7 +21,7 @@ from __future__ import annotations
 import hashlib
 import itertools
 import time
-from typing import Any, TypedDict
+from typing import Any
 
 from prax import store
 from prax.steps import leases
@@ -34,17 +34,9 @@ BATCH = 50  # formulas a batch, whatever a worker's own batch size
 ONE_TIMEOUT_S = 20.0  # one formula, when its batch failed
 
 
-class Mark(TypedDict):
-    """Which chunks a pack marks, and under what (``store.chunks_to_mark``)."""
-
-    kind: str
-    key: str
-    field: str
-
-
 # where the check is kept: a display formula's ``data.check``, made of its
-# ``data.latex`` (``store.chunks_to_mark``, ``store.set_chunk_marks``)
-MARK: Mark = {"kind": "formula", "key": "check", "field": "latex"}
+# ``data.latex`` (the manifest's ``chunk_marks``)
+KEY = "check"
 
 
 def nearby_note(check: dict[str, Any]) -> str | None:
@@ -147,7 +139,7 @@ class FormulaCheck(Step):
             version=CHECK_VERSION,
             limit=BATCH,
             skip=tuple(sorted(leases.leased(self.name))),
-            **MARK,
+            key=KEY,
         )
         h.lease([f["chunk_id"] for f in found])
         return h.batch(
@@ -166,7 +158,7 @@ class FormulaCheck(Step):
                 for r in t.results
                 if not r.get("error") and r.get("check")
             ],
-            **MARK,
+            key=KEY,
         )
         t.out["applied"] = kept
         t.out["broken"] = sum(

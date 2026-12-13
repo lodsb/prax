@@ -46,14 +46,13 @@ import difflib
 import hashlib
 import io
 import os
-import shlex
 import subprocess
 import tempfile
 import time
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Any, TypedDict
+from typing import Any
 
 from prax import config, store
 from prax.graph import ontology
@@ -74,15 +73,7 @@ TRIES = 3  # a figure's readings that met a fault not its own, before failed
 NO_STAFF = ("No staffs found", "No noteheads or clefs found")
 
 
-class Mark(TypedDict):
-    """Which chunks a pack marks, and under what (``store.chunks_to_mark``)."""
-
-    kind: str
-    key: str
-    field: str
-
-
-MARK: Mark = {"kind": "figure", "key": "notation", "field": "ref"}
+KEY = "notation"  # a figure's ``data.notation``, made of its ref (the manifest)
 PAGE = (2480, 3508)  # A4 at 300 dpi, what Audiveris reads
 SCALE = 2.5  # a figure is a crop of a page at screen resolution
 MARGIN = 120
@@ -106,21 +97,8 @@ def words() -> tuple[str, ...]:
     return tuple(str(w) for w in got)
 
 
-def _command(raw: object, posix: bool = os.name != "nt") -> list[str] | None:
-    """A command setting as its argv: a YAML list as it is, a string split
-    as its platform's shell would, so a Windows path keeps its backslashes
-    (a quoted word loses its quotes)."""
-    if not raw:
-        return None
-    if isinstance(raw, (list, tuple)):
-        return [str(w) for w in raw]
-    if posix:
-        return shlex.split(str(raw))
-    return [w.strip('"') for w in shlex.split(str(raw), posix=False)]
-
-
 def homr() -> list[str]:
-    cmd = _command(config.setting("music.homr", "PRAX_MUSIC_HOMR"))
+    cmd = config.command("music.homr", "PRAX_MUSIC_HOMR")
     if not cmd:
         raise NotationUnavailable(
             "the notation step needs music.homr in prax.yaml: the homr command"
@@ -132,7 +110,7 @@ def homr() -> list[str]:
 
 
 def audiveris() -> list[str] | None:
-    cmd = _command(config.setting("music.audiveris", "PRAX_MUSIC_AUDIVERIS"))
+    cmd = config.command("music.audiveris", "PRAX_MUSIC_AUDIVERIS")
     return cmd if cmd and Path(cmd[0]).exists() else None
 
 
@@ -304,7 +282,7 @@ class Notation(Step):
             limit=BATCH,
             skip=tuple(sorted(leases.leased(self.name))),
             words=words(),
-            **MARK,
+            key=KEY,
         )
         h.lease([f["chunk_id"] for f in found])
         return h.batch(
@@ -332,7 +310,7 @@ class Notation(Step):
                     xml[int(r["chunk_id"])].encode("utf-8")
                 )
             marks.append({"chunk_id": r["chunk_id"], "mark": mark})
-        t.out["applied"] = store.set_chunk_marks(t.con, marks, **MARK)
+        t.out["applied"] = store.set_chunk_marks(t.con, marks, key=KEY)
         t.out["failed"] = sum(1 for m in marks if m["mark"].get("failed"))
         t.out["retried"] = sum(1 for m in marks if "tries" in m["mark"])
         # the melodies of the marks that landed (a chunk whose ref changed
