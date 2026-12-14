@@ -48,6 +48,8 @@ MAX_WORDS = 12  # a title's words at most; a longer line is prose
 SHORT = 4  # a line this short with a maqam second, or first then a form
 _REL = ("musical_work", "in_mode", "musical_mode")
 
+# a maqam's name in a Persian or Ottoman spelling writes kaf as gaf ("سيگاه")
+_GAF = str.maketrans({"گ": "ك"})
 _APOSTROPHES = re.compile(r"['’ʿʾ`ʻ]")
 _WORD = re.compile(r"[^\W\d_]+")
 _ARTICLES = frozenset({"al", "el", "as", "ash", "ad", "an", "ar", "az", "es", "ul"})
@@ -65,7 +67,7 @@ def fold(text: str) -> list[str]:
     lower case, letter forms folded (``text.names.plain``), an article
     dropped (``al``, or ``ال`` before three letters more,
     ``text.names.unprefixed``)."""
-    folded = _APOSTROPHES.sub("", plain(text)).lower()
+    folded = _APOSTROPHES.sub("", plain(text.translate(_GAF))).lower()
     return [unprefixed(w) for w in _WORD.findall(folded) if w not in _ARTICLES]
 
 

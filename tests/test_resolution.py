@@ -35,6 +35,7 @@ def test_normalize_and_initials() -> None:
     assert n("الله", plural=False) == "الله"  # too short to be an article
     assert n("Karcığar") == n("Karcigar") == "karcigar"
     assert n("El Paso") == "el paso"  # a Latin "el" is kept
+    assert n("گرد") != n("کرد")  # gaf and kaf are two sounds
     assert resolution.initials_form("J. O. Smith") == ("j", "o", "smith")
     assert resolution.initials_form("Julius O. Smith") == ("j", "o", "smith")
     assert resolution.initials_form("Smith") is None

@@ -22,13 +22,13 @@ _SPACES = re.compile(r"\s+")
 # Letters written in several ways, folded to one before a name is keyed: the
 # Persian and Urdu forms of the Arabic script's ya, kaf and ha, the seats of
 # hamza on alif, taa marbuta, the tatweel that only stretches a word, and
-# Turkish dotless i, which no decomposition takes to i ("Karcığar").
+# Turkish dotless i, which no decomposition takes to i ("Karcığar"). Not
+# Persian gaf (گ) to kaf: they are two sounds, and "گرد" is not "کرد".
 LETTERS = str.maketrans(
     {
         "ی": "ي",
         "ى": "ي",
         "ک": "ك",
-        "گ": "ك",
         "ہ": "ه",
         "ۀ": "ه",
         "ة": "ه",

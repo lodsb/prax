@@ -91,6 +91,11 @@ def test_a_turkish_title_puts_the_makam_first(line: str, maqam: str) -> None:
     assert got is not None and got.maqam == maqam
 
 
+def test_a_maqam_spelled_with_gaf_is_found() -> None:
+    got = pieces.title_of("سماعي سيگاه", pieces.names())  # kaf written as gaf
+    assert got is not None and got.maqam == "Sikah"
+
+
 @pytest.mark.parametrize(
     "line",
     [
