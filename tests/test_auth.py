@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from prax.api import app
-from prax.wall import auth
+from prax.wall import auth, strength
 
 REMOTE = ("100.64.0.9", 40000)  # a Tailscale-looking address
 
@@ -66,3 +66,24 @@ def test_constant_time_compare_and_presented(monkeypatch: pytest.MonkeyPatch) ->
     assert auth.valid("abc") and not auth.valid("abd") and not auth.valid(None)
     monkeypatch.setenv("PRAX_TOKEN", "  ")
     assert auth.token() is None and not auth.valid("")
+
+
+def test_a_short_admin_token_is_said_to_the_administrator_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert strength.weakness(None) is None  # loopback only: not weak
+    assert strength.weakness("x" * strength.SHORT) is None
+    weak = strength.weakness("s3cret-token")
+    assert weak is not None and "12 characters" in weak
+    monkeypatch.setenv("PRAX_TOKEN", "s3cret-token")
+    with TestClient(app, client=REMOTE) as c:
+        assert c.post("/session", json={"token": "s3cret-token"}).status_code == 200
+        assert c.get("/session").json()["token_warning"] == weak
+        secret = c.post("/tokens", json={"name": "tablet"}).json()["secret"]
+        c.delete("/session")
+        assert c.post("/session", json={"token": secret}).status_code == 200
+        assert "token_warning" not in c.get("/session").json()  # a named token's
+    monkeypatch.setenv("PRAX_TOKEN", "y" * 48)
+    with TestClient(app, client=REMOTE) as c:
+        c.post("/session", json={"token": "y" * 48})
+        assert "token_warning" not in c.get("/session").json()

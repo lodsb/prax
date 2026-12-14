@@ -377,7 +377,9 @@ def test_the_web_page_with_a_named_token(client: TestClient) -> None:
     assert client.get("/communities").status_code == 403
     # the administrator, signed in the same way, is the administrator
     assert client.post("/session", json={"token": ADMIN}).json()["admin"] is True
-    assert client.get("/session").json() == {"admin": True}
+    admin_session = client.get("/session").json()
+    assert admin_session["admin"] is True and "name" not in admin_session
+    assert "12 characters" in admin_session["token_warning"]  # the test's token
     assert client.get(f"/doc/{bank}/text").status_code == 200
     assert client.get(f"/doc/{bank}/preview").content == b"preview of it"
     assert client.get("/domains/counts").json()["unassigned"] == unassigned + 2

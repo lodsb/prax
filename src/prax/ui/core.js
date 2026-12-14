@@ -56,7 +56,7 @@ function applyTheme(theme) {
   const live = ForceGraph.live;
   if (live && document.contains(live.canvas)) live.draw();
 }
-function openSettings() {
+function openSettings(focusToken) {
   const dlg = document.getElementById("settings");
   const form = document.getElementById("settings-form");
   const s = settings();
@@ -72,9 +72,13 @@ function openSettings() {
     };
     saveSettings(next);
   };
+  document.getElementById("token-msg").textContent = "";
+  showAccess(lastWho);
   dlg.showModal();
+  if (focusToken === true) document.getElementById("token-input").focus();
+  whoAmI().then(showAccess);  // the page may have been signed out meanwhile
 }
-document.getElementById("settings-btn").addEventListener("click", openSettings);
+document.getElementById("settings-btn").addEventListener("click", () => openSettings());
 // (the theme itself is applied by the inline script in index.html, before paint)
 
 // ------------------------------------------------------------- utilities
@@ -121,7 +125,10 @@ async function send(method, path, body) {
 // A view's area when its request failed: the door's detail, in place of
 // what would have been shown.
 function showError(el, err) {
-  el.innerHTML = `<p class="error">${esc(err && err.message ? err.message : String(err))}</p>`;
+  const msg = err && err.message ? err.message : String(err);
+  // a refused token is said once, by the notice above the view
+  if (msg === "access token required") { el.innerHTML = ""; return; }
+  el.innerHTML = `<p class="error">${esc(msg)}</p>`;
 }
 
 // ------------------------------------------------------------------ auth
@@ -131,46 +138,71 @@ function showError(el, err) {
 // raw text) work in new tabs too. The token is never kept in the browser
 // (localStorage holds the settings, sessionStorage the ask conversation).
 
+// A refused request shows one notice above the view, outside it, so a view
+// that draws over its area does not take it away; its link opens the
+// settings at the token. The token goes in there, and nowhere else.
 function askForToken() {
-  if (document.getElementById("token-form")) return;
-  const box = document.createElement("div");
-  box.className = "token-box plate";
-  box.innerHTML = `
-    <form id="token-form" class="search-form" autocomplete="off">
-      <label for="token-input">Access token</label>
-      <input id="token-input" name="token" type="password" placeholder="your access token" autofocus>
-      <button>Unlock</button>
-      <span id="token-msg" class="error"></span>
-    </form>`;
-  view.prepend(box);
-  document.getElementById("token-form").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const token = document.getElementById("token-input").value.trim();
-    const res = await fetch("/session", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ token }),
-    });
-    if (res.ok) {
-      box.remove();
-      await whoAmI();
-      render();
-    } else {
-      document.getElementById("token-msg").textContent = "not accepted";
-    }
-  });
+  document.getElementById("signin-needed").hidden = false;
 }
+document.getElementById("signin-open").addEventListener("click", (e) => {
+  e.preventDefault();
+  openSettings(true);
+});
+
+// The settings' access part: who the page is signed in as, the door's
+// warning about a short administrator's token (GET /session gives it to the
+// administrator only), and the token to sign in with.
+function showAccess(who) {
+  const line = document.getElementById("access-who");
+  if (!who) line.textContent = "Not signed in.";
+  else if (who.admin) line.textContent = "Signed in as the administrator.";
+  else line.textContent = `Signed in as ${who.name}, a ${who.role || "reader"}.`;
+  const warn = document.getElementById("access-warning");
+  warn.textContent = (who && who.token_warning) || "";
+  warn.hidden = !warn.textContent;
+  document.getElementById("token-signout").hidden = !who;
+}
+async function signIn() {
+  const input = document.getElementById("token-input");
+  const msg = document.getElementById("token-msg");
+  const token = input.value.trim();
+  if (!token) { msg.textContent = "enter a token"; return; }
+  const res = await fetch("/session", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token }),
+  });
+  if (!res.ok) { msg.textContent = "not accepted"; return; }
+  input.value = "";
+  msg.textContent = "";
+  document.getElementById("signin-needed").hidden = true;
+  showAccess(await whoAmI());
+  render();
+}
+async function signOut() {
+  await fetch("/session", { method: "DELETE" });
+  showAccess(await whoAmI());
+  render();
+}
+document.getElementById("token-signin").addEventListener("click", signIn);
+document.getElementById("token-signout").addEventListener("click", signOut);
+// Enter in the token signs in; it would otherwise close the dialog
+document.getElementById("token-input").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") { e.preventDefault(); signIn(); }
+});
 
 // Who the page is signed in as (GET /session). A named token sees the
 // views its routes reach (auth.RESTRICTED_ROUTES), and the page shows
 // only those: search, ask, browse, graph walks, pages, a document.
 const GUEST_HIDDEN = ["people", "review", "promote", "inbox", "jobs", "admin"];
+let lastWho = null;  // what whoAmI last heard
 async function whoAmI() {
   let who = null;
   try {
     const res = await fetch("/session");
     if (res.ok) who = await res.json();
   } catch (_) { /* the door is away: the first view says so */ }
+  lastWho = who;
   const guest = !!who && who.admin === false;
   document.body.classList.toggle("guest", guest);
   // a reader's token changes nothing: the page leaves out its edits

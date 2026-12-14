@@ -25,7 +25,7 @@ from prax.capture import inbox
 from prax.errors import NotFound
 from prax.host import schedule
 from prax.ml import embeddings
-from prax.wall import auth
+from prax.wall import auth, strength
 
 from . import (
     admin,
@@ -175,24 +175,16 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         con.close()
 
 
-SHORT_TOKEN = 24  # characters; under this a token is guessable over a network
-
-
 def _say_auth() -> None:
     """One line in the door's log at start: what gates it. A short token
-    gets a warning, since the door has no lock-out and a LAN or a tailnet
-    is a network."""
+    gets a warning (``wall.strength.weakness``)."""
     log = logging.getLogger("prax.door")
     secret = auth.token()
+    weak = strength.weakness(secret)
     if secret is None:
         log.info("auth: no PRAX_TOKEN; loopback clients only, others are refused")
-    elif len(secret) < SHORT_TOKEN:
-        log.warning(
-            "auth: the token is %d characters; a network can guess that. Use 32"
-            " random ones (python -c 'import secrets; print(secrets.token_hex(24))')"
-            " and keep door.token readable by you alone",
-            len(secret),
-        )
+    elif weak:
+        log.warning("auth: %s; keep door.token readable by you alone", weak)
     else:
         log.info("auth: token (%d characters)", len(secret))
 
@@ -374,6 +366,8 @@ def session_whose(request: Request) -> dict[str, Any]:
         who = {"admin": True}
     if who is None:
         raise HTTPException(401, "not signed in")
+    if who.get("admin") and (weak := strength.weakness(auth.token())):
+        who = {**who, "token_warning": weak}
     return who
 
 

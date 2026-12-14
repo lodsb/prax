@@ -1254,3 +1254,29 @@ def _zombie(pid: int) -> bool:
     except OSError:
         return True
     return stat[stat.rfind(")") + 2] == "Z"
+
+
+def test_the_status_says_a_short_admin_token(
+    data_dir: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``prax up --status`` shows the warning the door logs at start, read
+    from the token the supervisor starts the door with."""
+    from prax_cli.up import show_status
+
+    data_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("PRAX_TOKEN", "short")
+    sup = up.Supervisor([], data_dir=data_dir)
+    sup.run_dir.mkdir(parents=True, exist_ok=True)  # run() makes it
+    sup._write_status()
+    assert "5 characters" in (_status(data_dir) or {})["token_warning"]
+    from prax.host import process
+
+    monkeypatch.setattr(process, "running_pid", lambda _d: 1)
+    show_status(data_dir)
+    assert "5 characters" in capsys.readouterr().out
+    monkeypatch.delenv("PRAX_TOKEN")
+    (data_dir / "door.token").write_text("z" * 48, encoding="utf-8")
+    sup = up.Supervisor([], data_dir=data_dir)
+    sup.run_dir.mkdir(parents=True, exist_ok=True)  # run() makes it
+    sup._write_status()
+    assert (_status(data_dir) or {})["token_warning"] is None

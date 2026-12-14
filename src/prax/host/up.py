@@ -48,6 +48,7 @@ from typing import Any
 
 from prax import catalog, config
 from prax.host import hostinfo, lease, readers
+from prax.wall import strength
 
 # the roles and the processes, from where they are defined: a caller may
 # still write ``up.<name>`` for any of them
@@ -233,6 +234,11 @@ class Supervisor:
         self._drift_said: set[str] = set()  # said once a run, at its first start
         self._broker_said = False  # host.broker without a gpu command, said once
         self._problems_said: set[str] = set()  # the catalog's, each said once
+        # what is wrong with the token the door is started with, read again
+        # at each start of it (wall.strength; prax up --status shows it)
+        self.token_warning = strength.weakness(
+            environment(self.data_dir).get("PRAX_TOKEN")
+        )
         self.log = logging.getLogger("prax.up")
         self._threads: list[threading.Thread] = []
 
@@ -271,6 +277,7 @@ class Supervisor:
                 "roles": {r.name: dict(self.state[r.name]) for r in self.roles},
                 "groups": self._group_status(),
                 "waiting": dict(self.demand),
+                "token_warning": self.token_warning,
             }
         path = self.run_dir / STATUS
         # one writer at a time and a temporary file of each thread's own:
@@ -339,6 +346,8 @@ class Supervisor:
         log_path = rotate(self.logs, role.name)
         env = environment(self.data_dir)
         env.update(role.env)
+        if role.name == "door":
+            self.token_warning = strength.weakness(env.get("PRAX_TOKEN"))
         try:
             log = open(log_path, "ab")  # noqa: SIM115 - the child owns it
         except OSError as exc:

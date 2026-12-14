@@ -90,6 +90,8 @@ def show_status(data_dir: Path) -> int:
             "  waiting: "
             + ", ".join(f"{n} for {role}" for role, n in sorted(waiting.items()))
         )
+    if snap.get("token_warning"):
+        out.say(out.paint(f"  {snap['token_warning']}", "red"))
     out.hint(f"  logs: {up.logs_dir(data_dir)}")
     return 0
 

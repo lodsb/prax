@@ -2844,10 +2844,12 @@ the service's environment:
 
 Scripts and the extension send `Authorization: Bearer <token>`. An
 extension also needs its origin in `PRAX_CORS_ORIGINS`
-(comma-separated, `docs/extension.md`); leave it unset otherwise. The
-UI asks for the token once and exchanges it for an HttpOnly session
-cookie (`POST /session`, 30 days; `DELETE /session` ends it), so links
-to originals work in new tabs. Without `PRAX_TOKEN` the door admits
+(comma-separated, `docs/extension.md`); leave it unset otherwise. In the
+web UI, a refused request shows "Access token required" above the page,
+with a link to Settings. Enter the token under Access there and press
+Sign in. The UI exchanges it once for an HttpOnly session cookie (`POST
+/session`, 30 days; Sign out is `DELETE /session`), so links to
+originals work in new tabs. Without `PRAX_TOKEN` the door admits
 loopback clients only. That is what a development server needs, and it
 keeps a misconfigured deployment closed. On the serving host, bind the
 service to the private network's interface with `--host <that
@@ -2857,8 +2859,10 @@ fine. Use TLS through a reverse proxy only if the door were ever
 exposed. The MCP server talks to the door with the same token.
 
 The token is the whole lock: the door has no lock-out and no second
-factor. Make it long (the line above gives 43 characters; the door
-warns in its log under 24). When the token lives in `<data
+factor. Make it long (the line above gives 43 characters). Under 24
+the door warns (`prax.wall.strength`): in its log at start, in `prax up
+--status`, and to the administrator in the UI's Settings and on the
+Admin page's tokens tab. When the token lives in `<data
 dir>/door.token`, keep the file readable by you alone (`chmod 600` on
 Linux). Three things the door refuses on its own, whatever the token.
 A fetch from a private address: `POST /ingest/url`, the importers and

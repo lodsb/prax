@@ -148,6 +148,7 @@ async function viewChecks(p) {
 async function viewTokens() {
   view.innerHTML = `${adminTabs("tokens")}
     <p class="muted">A named token reads the library through the search, the documents, the pages and the graph, here or through the MCP tools: only the modules it is given, and no personal document unless it may. A reader changes nothing and asks with no paid model; a contributor also adds to the library and changes it. Neither reaches the people, the faces, the review or this page. PRAX_TOKEN is the administrator's and is not listed.</p>
+    ${lastWho && lastWho.token_warning ? `<p class="error">${esc(lastWho.token_warning)}</p>` : ""}
     <div id="token-secret"></div><div id="token-list">${listPlaceholder("token-list")}</div>`;
   const box = document.getElementById("token-list");
   let res;

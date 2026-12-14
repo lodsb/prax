@@ -423,8 +423,8 @@ th { border-bottom: 1px solid var(--fg); }
 .drop.over { border-color: var(--accent); color: var(--fg); }
 .drop label { cursor: pointer; }
 .pager { display: flex; gap: 1rem; margin: .6rem 0; }
-.token-box { padding: 1rem 1.2rem; margin-bottom: 1rem; }
-.token-box label { align-self: center; font-weight: 600; }
+.signin-needed { max-width: calc(1100px - 4rem); margin: 1.2rem auto 0; padding: .7rem 1.2rem; }
+@media (max-width: 1100px) { .signin-needed { margin: 1.2rem 2rem 0; } }
 .entities { list-style: none; padding: 0; }
 
 /* ------------------------------------------------------------- graph */

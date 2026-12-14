@@ -12,8 +12,9 @@ before it can ask for the token.
 With no token configured the door admits loopback clients only and refuses
 everything else, so a development server on this machine works unchanged
 while a misconfigured deployment cannot expose the store. Comparison is
-constant-time. The MCP server over stdio is unaffected: it is a local
-process talking to the store directly.
+constant-time. The MCP server is a client of the door like any other
+(``prax.client``) and sends ``PRAX_TOKEN``. How strong that token is,
+is ``prax.wall.strength``.
 """
 
 from __future__ import annotations
