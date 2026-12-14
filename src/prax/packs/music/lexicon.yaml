@@ -75,7 +75,8 @@ maqamat:
 # of piece it is, and a line with one before a maqam's name is a title
 # ("Mowachaha maqam Bayati", "مقدمة موسيقية من نغم السوزناك"). A line of
 # four words at most whose second is a maqam's name is a title too, its
-# first the form however a reading spelled it ("Sama'i Iraq").
+# first the form however a reading spelled it ("Sama'i Iraq"), and one
+# whose first is a maqam's name with a form after it ("Hicaz Peşrev").
 title_words:
   mode: [maqam, makam, maqām, mode, مقام, نغم, نغمة]
   form: [samai, semai, semaisi, sama'i, bashraf, bashrav, bechraw, pesrev,

@@ -29,6 +29,12 @@ def test_normalize_and_initials() -> None:
     assert n("Fettweis, Alfred", plural=False) == "fettweis alfred"
     assert n("Wave Digital Filters") == n("wave digital filter")
     assert n("Févotte") == "fevotte"
+    # the Arabic script's letter forms and article, Turkish dotless i
+    assert n("الموسيقى العربية") == n("موسيقي عربيه") == "موسيقي عربيه"
+    assert n("أحمد", plural=False) == n("احمد", plural=False)
+    assert n("الله", plural=False) == "الله"  # too short to be an article
+    assert n("Karcığar") == n("Karcigar") == "karcigar"
+    assert n("El Paso") == "el paso"  # a Latin "el" is kept
     assert resolution.initials_form("J. O. Smith") == ("j", "o", "smith")
     assert resolution.initials_form("Julius O. Smith") == ("j", "o", "smith")
     assert resolution.initials_form("Smith") is None
@@ -80,6 +86,18 @@ def test_sure_tier_merges_and_traverse_follows(con: sqlite3.Connection) -> None:
     assert con.execute("SELECT count(*) FROM edges").fetchone()[0] == 7
     # idempotent
     assert resolution.plan(con, likely=False).sure == []
+
+
+def test_two_arabic_spellings_of_a_name_are_one(con: sqlite3.Connection) -> None:
+    store.link(con, E("Paper A", "paper", "authored_by", "مصطفى", "author"))
+    store.link(con, E("Paper B", "paper", "authored_by", "مصطفي", "author"))
+    store.link(con, E("Paper A", "paper", "about", "المقامات", "concept"))
+    store.link(con, E("Paper B", "paper", "about", "مقامات", "concept"))
+    plan = resolution.plan(con, likely=False)
+    assert {frozenset((c.keep_name, c.drop_name)) for c in plan.sure} == {
+        frozenset(("مصطفى", "مصطفي")),
+        frozenset(("المقامات", "مقامات")),
+    }
 
 
 def test_merge_rules(con: sqlite3.Connection) -> None:

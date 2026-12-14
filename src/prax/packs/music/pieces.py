@@ -14,8 +14,10 @@ A title is a line of a text chunk that comes just before a figure read into
 MusicXML (``titles``), with the lexicon's ``maqamat`` and ``title_words``
 (``Names``): a maqam's name after a form word anywhere in a line of
 ``MAX_WORDS``, or as the second word of a line of ``SHORT`` words, the first
-then the form as a reading spelled it ("سكاين عشاق" for "سماعي عشاق"). A
-line that names two maqamat, or ends as a sentence does, is not a title.
+then the form as a reading spelled it ("سكاين عشاق" for "سماعي عشاق"), or
+first in a line of ``SHORT`` words with a form word after it, as Turkish
+orders a title ("Hicaz Peşrev"). A line that names two maqamat, or ends as
+a sentence does, is not a title.
 The transliterated line is the work's name where the chunk has one, else
 the Arabic.
 
@@ -32,38 +34,20 @@ person's correction of a piece's maqam moves its figures with it.
 from __future__ import annotations
 
 import re
-import unicodedata
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
 from prax import store
 from prax.graph import ontology
+from prax.text.names import plain, unprefixed
 
-VERSION = 2  # 2: the figures under each title kept (meta.pieces.figures)
+VERSION = 3  # 2: the figures under each title kept; 3: a makam first
 PRODUCER = "titles"  # the producer and run of what a piece's title says
 MAX_WORDS = 12  # a title's words at most; a longer line is prose
-SHORT = 4  # a line this short whose second word is a maqam is a title
+SHORT = 4  # a line this short with a maqam second, or first then a form
 _REL = ("musical_work", "in_mode", "musical_mode")
 
-# letters a reading writes in several ways (Persian and Urdu forms, the
-# hamza seats, taa marbuta), folded to one before matching
-_LETTERS = str.maketrans(
-    {
-        "ی": "ي",
-        "ى": "ي",
-        "ک": "ك",
-        "گ": "ك",
-        "ہ": "ه",
-        "ۀ": "ه",
-        "ة": "ه",
-        "أ": "ا",
-        "إ": "ا",
-        "آ": "ا",
-        "ٱ": "ا",
-        "ـ": "",
-    }
-)
 _APOSTROPHES = re.compile(r"['’ʿʾ`ʻ]")
 _WORD = re.compile(r"[^\W\d_]+")
 _ARTICLES = frozenset({"al", "el", "as", "ash", "ad", "an", "ar", "az", "es", "ul"})
@@ -78,19 +62,11 @@ _SENTENCE = re.compile(r"[.،؛:!?]\s*$")
 
 def fold(text: str) -> list[str]:
     """``text`` as the words a name is matched on: accents and marks gone,
-    lower case, Arabic letter forms folded, an article dropped (``al``, or
-    ``ال`` before a word of three letters more)."""
-    plain = unicodedata.normalize("NFKD", text.translate(_LETTERS))
-    plain = "".join(ch for ch in plain if not unicodedata.combining(ch))
-    plain = _APOSTROPHES.sub("", plain).lower()
-    out = []
-    for w in _WORD.findall(plain):
-        if w in _ARTICLES:
-            continue
-        if w.startswith("ال") and len(w) > 4:
-            w = w[2:]
-        out.append(w)
-    return out
+    lower case, letter forms folded (``text.names.plain``), an article
+    dropped (``al``, or ``ال`` before three letters more,
+    ``text.names.unprefixed``)."""
+    folded = _APOSTROPHES.sub("", plain(text)).lower()
+    return [unprefixed(w) for w in _WORD.findall(folded) if w not in _ARTICLES]
 
 
 @dataclass(frozen=True)
@@ -169,7 +145,11 @@ def title_of(line: str, words: Names) -> Title | None:
     first, maqam = found[0]
     after_form = any(w in words.form for w in folded[: found[-1][0]])
     short = len(folded) <= SHORT and first == 1 and folded[0] not in words.mode
-    if not (after_form or short):
+    # Turkish puts the makam first: "Hicaz Peşrev", "Uşşak Saz Semaisi"
+    form_after = (
+        len(folded) <= SHORT and first == 0 and any(w in words.form for w in folded)
+    )
+    if not (after_form or short or form_after):
         return None
     return Title(line=line.strip(), name=clean, maqam=maqam)
 

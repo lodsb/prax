@@ -1342,7 +1342,8 @@ written first, then the other readings of its quarter tones.
   forgets the melodies no figure holds a reading of any more.
 - **Which maqam.** A book of notation prints a piece's title above its
   staves, and the title names the maqam: "Sama'i Saba", "Mowachaha
-  maqam Rast", "مقدمة موسيقية من نغم السوزناك". The `pieces` pass of
+  maqam Rast", "مقدمة موسيقية من نغم السوزناك", and in Turkish the makam
+  first: "Hicaz Peşrev". The `pieces` pass of
   `prax maintain` reads those titles and states the piece `in_mode` the
   maqam, sourced to the book, so `traverse("maqam Saba")` reaches the
   pieces in it. The names and their spellings are the music lexicon's

@@ -1,7 +1,8 @@
 """The shape of a name for matching: two names are candidates for one thing
 when their keys are equal (``normalize``). Case, accents, punctuation and a
 name's suffixes (Jr., PhD) do not count, nor, for a thing rather than a
-person, a trailing plural ``s``.
+person, a trailing plural ``s``. Nor do the forms one letter of the Arabic
+script is written in (``LETTERS``) and its article ``ال`` (``unprefixed``).
 
 Entity resolution builds its tiers on it (``prax.graph.resolution``) and
 the store's review lists read it (a merge that narrows a name); it
@@ -18,17 +19,53 @@ SUFFIXES = {"jr", "sr", "ii", "iii", "iv", "phd", "dr", "prof"}
 _PUNCT = re.compile(r"[^\w\s]")
 _SPACES = re.compile(r"\s+")
 
+# Letters written in several ways, folded to one before a name is keyed: the
+# Persian and Urdu forms of the Arabic script's ya, kaf and ha, the seats of
+# hamza on alif, taa marbuta, the tatweel that only stretches a word, and
+# Turkish dotless i, which no decomposition takes to i ("Karcığar").
+LETTERS = str.maketrans(
+    {
+        "ی": "ي",
+        "ى": "ي",
+        "ک": "ك",
+        "گ": "ك",
+        "ہ": "ه",
+        "ۀ": "ه",
+        "ة": "ه",
+        "أ": "ا",
+        "إ": "ا",
+        "آ": "ا",
+        "ٱ": "ا",
+        "ـ": "",
+        "ı": "i",
+    }
+)
+_AL = "ال"
+
+
+def plain(text: str) -> str:
+    """``text`` with ``LETTERS`` folded and accents and marks taken off
+    (NFKD, combining characters dropped); case and punctuation kept."""
+    if text.isascii():  # ASCII has none of them: the same text
+        return text
+    s = unicodedata.normalize("NFKD", text.translate(LETTERS))
+    return "".join(ch for ch in s if not unicodedata.combining(ch))
+
+
+def unprefixed(word: str) -> str:
+    """An Arabic-script word without its article ``ال``, when three letters
+    at least are left ("القاهرة" -> "قاهرة"; "الله" stays). The Latin
+    "al-" and "el" are kept: "El Paso" is not "Paso"."""
+    return word[2:] if word.startswith(_AL) and len(word) > 4 else word
+
 
 def normalize(name: str, *, plural: bool = True) -> str:
-    """Case-, accent- and punctuation-insensitive key; name suffixes dropped;
+    """Case-, accent- and punctuation-insensitive key; Arabic letter forms
+    and article folded (``plain``, ``unprefixed``); name suffixes dropped;
     with ``plural`` a trailing ``s`` on the last word is dropped too (for
     concepts and methods, never for people)."""
-    s = name
-    if not s.isascii():  # ASCII has no accents to take off: the same key
-        s = unicodedata.normalize("NFKD", s)
-        s = "".join(ch for ch in s if not unicodedata.combining(ch))
-    s = _PUNCT.sub(" ", s.lower())
-    words = [w for w in _SPACES.split(s) if w and w not in SUFFIXES]
+    s = _PUNCT.sub(" ", plain(name).lower())
+    words = [unprefixed(w) for w in _SPACES.split(s) if w and w not in SUFFIXES]
     if plural and words and len(words[-1]) > 4 and words[-1].endswith("s"):
         words[-1] = words[-1][:-1]
     return " ".join(words)

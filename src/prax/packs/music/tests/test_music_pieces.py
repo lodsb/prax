@@ -76,6 +76,34 @@ def test_a_line_that_is_no_title(line: str) -> None:
     assert pieces.title_of(line, NAMES) is None
 
 
+@pytest.mark.parametrize(
+    ("line", "maqam"),
+    [
+        ("Hicaz Peşrev", "Hijaz"),
+        ("Uşşak Saz Semaisi", "Ushshaq"),
+        ("Karcığar Saz Semaisi", "Qarjighar"),  # dotless i folded
+        ("Hüzzam Peşrev", "Huzam"),
+        ("Nihavend Longa", "Nahawand"),
+    ],
+)
+def test_a_turkish_title_puts_the_makam_first(line: str, maqam: str) -> None:
+    got = pieces.title_of(line, pieces.names())
+    assert got is not None and got.maqam == maqam
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Hicaz",  # no form
+        "Rast is the first makam",  # no form word
+        "Hicaz ve Uşşak peşrevleri",  # two makams
+        "Segah taksim in the old style of the city",  # too long to be first
+    ],
+)
+def test_a_line_that_puts_a_makam_first_and_is_no_title(line: str) -> None:
+    assert pieces.title_of(line, pieces.names()) is None
+
+
 def _chunk(kind: str, text: str, read: bool = False) -> dict[str, object]:
     ref = text.rsplit(":", 1)[-1].rstrip(")")
     data = {"ref": ref, "notation": {"v": 1, "xml": "ab" * 32}} if read else None
