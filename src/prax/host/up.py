@@ -1252,13 +1252,20 @@ class Supervisor:
             loan = self.groups.get(role.group)
             if loan is not None and loan.get("person") and name not in self.now:
                 continue  # a person gave the card; the plan waits for --unswap
+            # the first group this look may follow is the plan's: once it is
+            # served, the rows after it change nothing. In the night window
+            # every group is next, and a look that went on to the second
+            # undid the first each tick (2026-12-15, two servers started and
+            # ended some twenty times in 48 s)
             if loan is None:
                 if name in self.paused:
                     self._swap(
                         name, "idle", why=f"the plan: {row.get('why') or 'next'}"
                     )
-                    return
-            elif loan["holder"] != name and name in loan["was_up"]:
+                return  # lent to it, or its role has the card already
+            if loan["holder"] == name:
+                return  # on loan to it already
+            if name in loan["was_up"]:
                 self._unswap(role.group, f"the plan: {row.get('why') or 'next'}")
                 return
 

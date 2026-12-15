@@ -1029,6 +1029,57 @@ def test_prax_up_follows_the_plan(
     assert other.groups["card"]["holder"] == "marker"
 
 
+def test_the_plan_s_first_group_once_served_ends_the_look(
+    data_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """In the night window every waiting group is next. The first that the
+    card serves already ends the look: the rows after it neither take the
+    card back nor lend it away. Before, each tick undid the last one, and
+    on 2026-12-15 at 04:22 two servers were started and ended some twenty
+    times in 48 s."""
+    data_dir.mkdir(parents=True, exist_ok=True)
+    up.run_dir(data_dir).mkdir(parents=True, exist_ok=True)
+    _, argv_a = child(tmp_path, "holder", 60)
+    _, argv_b = child(tmp_path, "borrower", 60)
+    holder = up.Role(
+        "llama-server", argv_a, group="card", needs_vram_mb=20000, swap="auto"
+    )
+    other = up.Role(
+        "llama-server-q4",
+        argv_b,
+        group="card",
+        needs_vram_mb=20000,
+        on_demand=True,
+        swap="auto",
+    )
+    sup = up.Supervisor([holder, other], data_dir=data_dir, say=lambda _l: None)
+    monkeypatch.setattr(up.hostinfo, "vram_free_mb", lambda: 100)
+    door: dict[str, Any] = {"roles": {}, "now": {}, "ask_holds": False, "plan": []}
+
+    def ask_demand(self: up.Supervisor) -> None:
+        self.demand, self.now = door["roles"], door["now"]
+        self.ask_holds, self.plan = door["ask_holds"], door["plan"]
+
+    monkeypatch.setattr(up.Supervisor, "_ask_demand", ask_demand)
+    night = "the night window"
+    q4_first = [
+        {"role": "llama-server-q4", "action": "extract", "why": night},
+        {"role": "llama-server", "action": "dates", "why": night},
+    ]
+    door.update(roles={"llama-server-q4": 1, "llama-server": 4}, plan=q4_first)
+    sup._groups()
+    assert sup.groups["card"]["holder"] == "llama-server-q4"
+    for _ in range(3):  # the same plan again: the loan stands
+        sup._groups()
+        assert sup.groups["card"]["holder"] == "llama-server-q4"
+    # the holder's own group first, with no loan: nothing is lent away
+    fresh = up.Supervisor([holder, other], data_dir=data_dir, say=lambda _l: None)
+    door["plan"] = list(reversed(q4_first))
+    for _ in range(3):
+        fresh._groups()
+        assert "card" not in fresh.groups
+
+
 def test_a_load_time_is_noted_and_kept(
     data_dir: Path,
     tmp_path: Path,
