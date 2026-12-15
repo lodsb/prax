@@ -4,7 +4,6 @@ lock, and the reader's own logs are trimmed (``prax.host.readers``)."""
 
 from __future__ import annotations
 
-import json
 import textwrap
 import threading
 from pathlib import Path
@@ -13,7 +12,7 @@ import pytest
 
 from prax import config, work
 from prax.host import plan, readers, up
-from tests.test_up import _marker_venv, child, runs_of, wait_for
+from tests.test_up import _marker_venv, _read_status, child, runs_of, wait_for
 
 # ---------------------------------------------------------- the manifest
 
@@ -175,7 +174,9 @@ def test_what_an_ocr_server_cannot_be(ocr_host: Path, tmp_path: Path) -> None:
 
 
 def _status(data_dir: Path) -> dict:
-    return json.loads((up.run_dir(data_dir) / up.STATUS).read_text())
+    """The status file, waited for through a replace: on Windows an open
+    while the supervisor replaces it is refused (CI, 28ca366)."""
+    return _read_status(data_dir)
 
 
 def test_a_companion_moves_with_its_role_in_a_swap(
