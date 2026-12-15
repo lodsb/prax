@@ -990,7 +990,9 @@ def build_parser() -> argparse.ArgumentParser:
             " document marked or suspected personal. A reader (the default)"
             " reads, and asks with no paid model; a contributor also adds to"
             " the library and changes it, as the MCP tools that write do. The"
-            " secret is printed once."
+            " secret is printed once. `admin` is the administrator's own token:"
+            " the files of this machine that set it, and with --new a new one"
+            " in all of them."
         ),
         epilog=(
             "examples:\n"
@@ -999,7 +1001,9 @@ def build_parser() -> argparse.ArgumentParser:
             "  prax token add kitchen-tablet --domain kitchen\n"
             "  prax token role friend --role reader\n"
             "  prax token list\n"
-            "  prax token remove mcp"
+            "  prax token remove mcp\n"
+            "  prax token admin           # where this machine sets PRAX_TOKEN\n"
+            "  prax token admin --new     # a new one, written there"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -1019,6 +1023,15 @@ def build_parser() -> argparse.ArgumentParser:
         choices=("reader", "contributor"),
         default=None,
         help="what it may do (add: default reader; role: the role it gets now)",
+    )
+    s.add_argument(
+        "--new", action="store_true", help="admin: make a new token and write it"
+    )
+    s.add_argument(
+        "--data-dir",
+        metavar="DIR",
+        help="admin: the store whose door.token and up.env count"
+        " (default $PRAX_DATA_DIR)",
     )
     s.set_defaults(func=tokens.token, needs_door=True)
 

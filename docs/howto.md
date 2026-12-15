@@ -2858,6 +2858,22 @@ Never bind a public one. Plain HTTP inside the private network is
 fine. Use TLS through a reverse proxy only if the door were ever
 exposed. The MCP server talks to the door with the same token.
 
+To see which files of this machine set the token, and to change it:
+
+    prax token admin          # each file, the token's length, whether they agree
+    prax token admin --new    # a new token, written to all of them
+
+It looks in `~/.config/environment.d/*.conf` (what systemd gives `prax
+up`), `~/.config/prax/*.env` (for a shell's profile to source), and
+`up.env` and `door.token` in the data directory (`--data-dir`, else
+`PRAX_DATA_DIR`). With a token set nowhere, `--new` writes `door.token`.
+When `PRAX_TOKEN` is in the environment and none of these files sets it,
+`--new` changes nothing and says so. It prints the new token once and has
+systemd read `environment.d` again. It restarts nothing: the door keeps
+the old token until `prax up --stop`, after which systemd starts it
+again. An open terminal, and a Claude Code started from it, keep the old
+one until they are opened again.
+
 The token is the whole lock: the door has no lock-out and no second
 factor. Make it long (the line above gives 43 characters). Under 24
 the door warns (`prax.wall.strength`): in its log at start, in `prax up
