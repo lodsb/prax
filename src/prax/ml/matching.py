@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from typing import cast
 
 import numpy as np
 
@@ -37,7 +38,7 @@ def unit(rows: np.ndarray) -> np.ndarray:
     """Rows scaled to length one (a zero row stays zero)."""
     rows = np.asarray(rows, dtype=np.float32)
     norm = np.linalg.norm(rows, axis=1, keepdims=True)
-    return rows / np.where(norm == 0, 1.0, norm)
+    return cast(np.ndarray, rows / np.where(norm == 0, 1.0, norm))
 
 
 def nearest_people(

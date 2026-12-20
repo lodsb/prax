@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
-from typing import Any
+from typing import Any, cast
 
 DEFAULT_MODEL = "claude-sonnet-5"  # Haiku misread a schematic; Sonnet read it
 MAX_BYTES = 5 * 1024 * 1024  # the API's limit per image
@@ -197,7 +197,7 @@ def _read_server(
     text, _usage = runtime.chat(
         "", prompt, images=[(mt, data)], max_tokens=max_tokens, temperature=0.2
     )
-    return text
+    return cast(str, text)
 
 
 def _artifact(filename: str | None, model: str, text: str) -> str:

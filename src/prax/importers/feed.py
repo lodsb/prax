@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, cast
 
 from prax.client import Door, DoorError
 
@@ -209,7 +209,7 @@ def _send(
         )
     else:
         got = door.post_json("/ingest", text_body(source, item, domains, all_tags))
-    return got
+    return cast("dict[str, Any]", got)
 
 
 def text_body(
