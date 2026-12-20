@@ -254,8 +254,16 @@ def traverse(
     as_of: str | None = None,
     world_at: str | None = None,
     licence: str | None = None,
+    full: bool = False,
 ) -> dict[str, Any]:
     """Expand the knowledge graph 1-2 hops from a named entity.
+
+    Each fact comes compact: the relation, the other end, the quote, the
+    confidence, the source document and the ``edge_id``. A fact with no
+    ``src`` starts at the entity walked and one with no ``dst`` ends at
+    it. Who wrote it, in which run, under which ontology version and when
+    is ``why``'s ``edge`` for its id; ``full`` puts it on every fact, at
+    about twice the size.
 
     ``edges`` is the first hop: every fact the entity itself carries,
     each once, shown as its surest edge with that edge's evidence. A fact
@@ -306,6 +314,8 @@ def traverse(
         params["world_at"] = world_at
     if licence:
         params["licence"] = licence
+    if not full:
+        params["compact"] = "true"
     out = _guard(lambda: door().get_json("/traverse", params))
     return out if isinstance(out, dict) else {"error": str(out)}
 
@@ -358,7 +368,9 @@ def why(edge_id: int) -> dict[str, Any]:
     And where the fact's quote stood in its document's text (``place``):
     still there, moved by a re-read (with where it stands now), or gone;
     or that its evidence is a note of where the fact came from (a citation
-    record, a page's link), with who wrote it."""
+    record, a page's link), with who wrote it. And the edge's own record
+    (``edge``: producer, run, ontology version, when it was written and
+    ended), which ``traverse`` leaves out of a compact fact."""
     return _answer(lambda: door().get_json(f"/edge/{edge_id}/why"))
 
 

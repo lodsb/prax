@@ -94,6 +94,7 @@ def traverse(
     page: int | None = None,
     personal: str | None = None,
     licence: str | None = None,
+    compact: bool = False,
 ) -> dict[str, Any]:
     """The neighbourhood of an entity: the edges, and what was left out.
 
@@ -106,7 +107,9 @@ def traverse(
     or day) the facts that hold in the world then, and the undated ones.
     ``page`` (a page's document id), ``personal`` (hide, only) and
     ``licence`` (open, cc, any, a family such as CC-BY, an id) narrow the
-    walk to the documents ``store.scope_documents`` names.
+    walk to the documents ``store.scope_documents`` names. ``compact``
+    leaves each fact's bookkeeping to ``/edge/{id}/why`` and the walked
+    end out (the MCP tool's default; ``store.traverse_map``).
     """
     con = _con(request)
     within = store.scope_documents(
@@ -122,6 +125,7 @@ def traverse(
         as_of=as_of or None,
         world_at=world_at or None,
         within=within,
+        compact=compact,
     )
 
 
@@ -201,7 +205,9 @@ def edge_why(edge_id: int, request: Request) -> dict[str, Any]:
     a repair's correction: the edge that corrects it (``corrected_by``)
     or those it corrects (``corrects``). And where its quote stood in the
     text it was read from, and whether it stands there still (``place``,
-    ``store.evidence_place``)."""
+    ``store.evidence_place``). And the edge's own record (``edge``: who
+    wrote it, in which run, under which ontology, when), which a compact
+    walk leaves out."""
     con = _con(request)
     if store.edge_hidden(con, edge_id):
         # as for an edge that is not there (the wall: existence too)
@@ -210,6 +216,9 @@ def edge_why(edge_id: int, request: Request) -> dict[str, Any]:
         "edge_id": edge_id,
         "premises": store.edge_premises(con, edge_id),
     }
+    record = store.edge_record(con, edge_id)
+    if record is not None:
+        out["edge"] = record
     conflicts = store.edge_conflicts(con, edge_id)
     if conflicts:
         out["conflicts"] = conflicts

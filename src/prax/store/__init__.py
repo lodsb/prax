@@ -499,6 +499,7 @@ from .graph import (  # noqa: F401
     edge_conflicts,
     edge_hidden,
     edge_premises,
+    edge_record,
     edges_into,
     end_edge,
     end_edges,

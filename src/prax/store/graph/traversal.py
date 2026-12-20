@@ -441,6 +441,7 @@ def traverse_map(
     as_of: str | None = None,
     world_at: str | None = None,
     within: frozenset[int] | None = None,
+    compact: bool = False,
 ) -> dict[str, Any]:
     """The neighbourhood of an entity: its own edges, the ideas around
     them, and how many of those did not fit.
@@ -477,6 +478,13 @@ def traverse_map(
     the undated ones; ``world`` then says how many of the entity's own
     facts were dated and how many were not, because a walk of mostly
     undated facts says little about that date.
+
+    ``compact`` is the answer for an agent, whose context is the scarce
+    thing (invariant 6): each fact without the bookkeeping ``COMPACT_LEFT``
+    names (``why`` gives it for an edge id), and without the end that is
+    the entity walked, so a fact with no ``src`` starts at it and one with
+    no ``dst`` ends at it. Measured 2026-12-20: of a hub's walk of some
+    80 KB, the quote was 17% and those fields about 45%.
     """
     asked = entity_name
     entity_name, type = _from_document(con, entity_name, type)
@@ -517,7 +525,27 @@ def traverse_map(
     region = community_of(con, ids[0]) if ids else []
     if region:
         out["community"] = region
+    if compact:
+        _compact(out["edges"], walked)
     return out
+
+
+# what a compact walk leaves out of a fact: ``why`` has them (``edge``)
+COMPACT_LEFT = ("ontology_version", "producer", "run", "valid_from", "hop")
+
+
+def _compact(rows: list[dict[str, Any]], walked: str) -> None:
+    for row in rows:
+        for key in COMPACT_LEFT:
+            row.pop(key, None)
+        if row.get("src") == walked:
+            row.pop("src")
+            row.pop("src_type", None)
+        elif row.get("dst") == walked:
+            row.pop("dst")
+            row.pop("dst_type", None)
+        for other in row.get("also") or ():
+            other.pop("producer", None)
 
 
 def _domain_documents(

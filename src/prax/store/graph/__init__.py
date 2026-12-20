@@ -124,6 +124,7 @@ from .edges import (  # noqa: F401
     document_node,
     documents_read_by,
     edge_hidden,
+    edge_record,
     edges_into,
     end_edge,
     end_edges,

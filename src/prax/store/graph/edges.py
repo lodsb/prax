@@ -1332,6 +1332,29 @@ def edge_hidden(con: sqlite3.Connection, edge_id: int) -> bool:
     return row is None or not visible_edges(con, [dict(row)])
 
 
+# an edge's own record, as ``why`` gives it: what a compact walk leaves out
+RECORD_FIELDS = (
+    "confidence",
+    "source_doc",
+    "producer",
+    "run",
+    "ontology_version",
+    "valid_from",
+    "valid_to",
+)
+
+
+@_reading
+def edge_record(con: sqlite3.Connection, edge_id: int) -> dict[str, Any] | None:
+    """Who wrote an edge, in which run, under which ontology, and when it
+    was held: its bookkeeping, apart from the fact. None when there is no
+    such edge; the caller checks the wall first (``edge_hidden``)."""
+    row = con.execute(
+        f"SELECT {', '.join(RECORD_FIELDS)} FROM edges WHERE id = ?", (edge_id,)
+    ).fetchone()
+    return None if row is None else dict(row)
+
+
 @_reading
 def corrections_of(con: sqlite3.Connection, edge_id: int) -> dict[str, Any]:
     """What a repair said of an edge: the edge that corrects it

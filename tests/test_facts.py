@@ -158,3 +158,37 @@ def test_a_persons_page_lists_a_fact_once(con: sqlite3.Connection) -> None:
     assert rel["count"] == 1 and rel["facts"][0]["support"] == 2
     (listed,) = [p for p in store.people(con) if p["id"] == ada]
     assert listed["facts"] == 1
+
+
+def test_a_compact_walk_keeps_the_facts_and_leaves_the_bookkeeping(
+    con: sqlite3.Connection,
+) -> None:
+    """For an agent (2026-12-20, the log): of a hub's 80 KB walk the quote
+    was 17% and the version, producer, run, record time and the walked
+    name on every fact some 45%. ``compact`` leaves those to ``why``: the
+    fact, its quote, its source and its id stay; a missing ``src`` or
+    ``dst`` is the entity walked."""
+    first, second = _doc(con, "One"), _doc(con, "Two")
+    _says(con, first)
+    _says(con, second, extractor="other-model")
+    store.link(
+        con,
+        store.Edge("Rob's paper", "paper", "cites", "Vocoders", "paper"),
+        source_doc=first,
+        evidence="as Vocoders showed",
+        producer="test",
+    )
+    full = store.traverse_map(con, "Vocoders", 1)
+    small = store.traverse_map(con, "Vocoders", 1, compact=True)
+    assert len(small["edges"]) == len(full["edges"]) == 2
+    out = next(r for r in small["edges"] if r["rel"] == "about")
+    into = next(r for r in small["edges"] if r["rel"] == "cites")
+    assert "src" not in out and out["dst"] == "filter bank"
+    assert "dst" not in into and into["src"] == "Rob's paper"
+    gone = {"ontology_version", "producer", "run", "valid_from", "hop"}
+    for row in small["edges"]:
+        assert not gone & set(row)
+        assert {"edge_id", "rel", "evidence", "confidence", "source_doc"} <= set(row)
+    assert out["also"] and all("producer" not in a for a in out["also"])
+    assert all(gone <= set(r) | {"hop"} for r in full["edges"])
+    assert len(repr(small)) < len(repr(full))

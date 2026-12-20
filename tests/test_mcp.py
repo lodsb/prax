@@ -162,11 +162,18 @@ def test_link_and_traverse(proxied: TestClient) -> None:
         )
         assert "edge_id" in r
     one = call("traverse", entity="A", hops=1)
-    assert {(e["src"], e["dst"]) for e in one["edges"]} == {("A", "B")}
-    assert one["edges"][0]["producer"] == "agent"
+    # compact for an agent: the walked end left out, the bookkeeping in why
+    assert [e["dst"] for e in one["edges"]] == ["B"] and "src" not in one["edges"][0]
+    assert "producer" not in one["edges"][0]
     assert one["left_out"]["edges"] == 0
+    full = call("traverse", entity="A", hops=1, full=True)
+    assert {(e["src"], e["dst"]) for e in full["edges"]} == {("A", "B")}
+    assert full["edges"][0]["producer"] == "agent"
+    record = call("why", edge_id=one["edges"][0]["edge_id"])["edge"]
+    assert record["producer"] == "agent" and record["ontology_version"]
+    assert {"run", "valid_from", "confidence", "source_doc"} <= set(record)
     two = call("traverse", entity="A", hops=2)
-    assert {(e["src"], e["dst"]) for e in two["edges"]} == {("A", "B")}
+    assert [e["dst"] for e in two["edges"]] == ["B"]
     assert [n["name"] for n in two["neighbours"]] == ["C"]
     # an agent's facts come from no document, so no module's walk has them
     assert call("traverse", entity="A", domain="research")["edges"] == []
