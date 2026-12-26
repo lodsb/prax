@@ -962,3 +962,111 @@ def test_a_step_s_argument_the_store_cannot_take_is_that_step_s_error(
         tokens=4000,
     )
     assert any(st["result"].startswith("error:") for st in r["trail"])
+
+
+def _cut_hit(con: sqlite3.Connection, **over: Any) -> tuple[surf.Surf, int, str]:
+    """A surf whose one hit is a passage longer than what a hit shows; its
+    number and the words only its end holds."""
+    body = "The delay matrix feeds its lines back into each other. " * 12
+    end = "The loop gain of the prototype was set to 0.87 by ear."
+    store.ingest_text(con, body + end, title="Delay matrix")
+    kw: dict[str, Any] = {"hit_chars": 300, **over}
+    s = surf.Surf("q", "q", [], None, 6, 8, 10_000, **kw)
+    surf.do_search(con, s, "delay matrix")
+    assert len(s.passages) == 1 and len(s.passages[0].text) == 300
+    return s, s.passages[0].n, end
+
+
+def test_the_rest_of_a_cut_hit_is_what_reading_on_brings(
+    con: sqlite3.Connection,
+) -> None:
+    """A hit cut short counted as read whole, so no read brought its rest
+    and the answer was written without it (BI step 4, 2026-12-26: 74 of 75
+    cut hits out of reach, 42% of the answers right against 95%)."""
+    for arg in ("[{n}]", "[{n}] prototype loop gain", "doc {doc} prototype loop gain"):
+        s, n, end = _cut_hit(con)
+        first = s.passages[0]
+        result, added = surf.do_read(con, s, arg.format(n=n, doc=first.doc_id))
+        assert added, arg
+        rest = s.passages[-1]
+        assert end in rest.text and end in result, arg
+        # it goes on where the hit stopped, and stays the same chunk's
+        assert first.text + rest.text == surf._flat(
+            store.get_chunk(con, first.chunk_id)["text"], "text"
+        )
+        assert rest.chunk_id == first.chunk_id
+        # read whole now: nothing is left to bring
+        assert surf.do_read(con, s, f"[{n}]")[1] == []
+
+
+def test_a_reading_cut_short_is_read_on_from_where_it_stopped(
+    con: sqlite3.Connection,
+) -> None:
+    """A chunk longer than one read is cut as well, and the next read
+    brings what follows the cut."""
+    s, n, end = _cut_hit(con, read_chars=60)
+    got = s.passages[0].text
+    for _ in range(10):
+        _, added = surf.do_read(con, s, f"[{n}]")
+        if not added:
+            break
+        n = added[0]
+        got += s.passages[-1].text
+    assert got.endswith(end)
+    assert got == surf._flat(
+        store.get_chunk(con, s.passages[0].chunk_id)["text"], "text"
+    )
+
+
+def test_a_cut_hit_says_so_and_does_not_come_back_in_a_search(
+    con: sqlite3.Connection,
+) -> None:
+    s, _, _ = _cut_hit(con)
+    assert surf._block(s.passages[0], more=True).endswith(" …")
+    assert surf.do_search(con, s, "delay matrix prototype") == ("no new hits", [])
+
+
+def test_a_hit_shows_a_passage_as_the_one_shot_does_when_the_budget_holds_it() -> None:
+    assert surf.hit_chars(4000, 8) == ask.PASSAGE_CHARS
+    assert surf.hit_chars(46_977, 8) == ask.PASSAGE_CHARS
+    # a small context keeps more than one search's worth of reading
+    assert surf.hit_chars(2000, 8) == 600
+    assert surf.hit_chars(surf.MIN_TOKENS, 20) == surf.HIT_CHARS
+
+
+def test_the_model_orders_the_first_search_and_no_other(
+    con: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PRAX_ASK_CHOOSE", "yes")
+    _library(con)
+    plain = [p.doc_id for p in ask.gather(con, "reverb", limit=3).passages]
+    assert len(plain) == 3
+    answerer = ask.StubAnswerer(["note: more\nsearch: matrix"], picks=["3"])
+    r = ask.ask(con, "reverb", answerer=answerer, steps=3, limit=1)
+    assert r["passages"][0]["doc_id"] == plain[2]
+    assert len(answerer.asked) == 1  # the later search keeps its own order
+    assert "of 3 hits" in r["trail"][0]["note"]
+    # its tokens are the ask's
+    assert r["usage"]["input_tokens"] >= 100
+
+
+def test_the_one_shot_ask_takes_the_model_s_choice_too(
+    con: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _library(con)
+    plain = [p.doc_id for p in ask.gather(con, "reverb", limit=3).passages]
+    # off unless the host turns it on
+    off = ask.StubAnswerer(picks=["3"])
+    r = ask.ask(con, "reverb", answerer=off, limit=2)
+    assert [p["doc_id"] for p in r["passages"]] == plain[:2] and off.asked == []
+    monkeypatch.setenv("PRAX_ASK_CHOOSE", "yes")
+    r = ask.ask(con, "reverb", answerer=ask.StubAnswerer(picks=["3, 1"]), limit=2)
+    assert [p["doc_id"] for p in r["passages"]] == [plain[2], plain[0]]
+    # all the hits fit: there is nothing to choose, and nothing is asked
+    all_fit = ask.StubAnswerer(picks=["3"])
+    r = ask.ask(con, "reverb", answerer=all_fit, limit=8)
+    assert [p["doc_id"] for p in r["passages"]] == plain and all_fit.asked == []
+    # a reply with no number of the list, and a model that fails
+    for picks in (["nothing"], ["77"], [RuntimeError("gone")]):
+        r = ask.ask(con, "reverb", answerer=ask.StubAnswerer(picks=picks), limit=2)
+        assert [p["doc_id"] for p in r["passages"]] == plain[:2] and r["answer"]

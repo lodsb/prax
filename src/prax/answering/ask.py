@@ -36,6 +36,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
 from prax import catalog, config, models, packs, store
+from prax.answering import choice
 from prax.graph import extraction
 from prax.ml import pricing
 from prax.text import markup
@@ -208,6 +209,8 @@ class Bundle:
     # the answer for them, which are in the prompt only when there are any
     results: list[str] = field(default_factory=list)
     results_prompt: str = ""
+    # what gathering it used of a model (the choice of the first hits)
+    usage: dict[str, int] = field(default_factory=dict)
 
     @property
     def system(self) -> str:
@@ -328,6 +331,28 @@ def search_query(question: str, history: list[dict[str, str]]) -> str:
     return q
 
 
+def first_hits(
+    con: sqlite3.Connection,
+    query: str,
+    limit: int,
+    chooser: Any = None,
+    *,
+    doctype: str | None = None,
+    domain: str | None = None,
+) -> tuple[list[store.SearchHit], int, dict[str, int]]:
+    """The hits an ask starts from, how many of them ``chooser`` put first
+    (``choice.order``), and what choosing used. Without a chooser, or where
+    the host turned the choice off, the search's order."""
+    chooses = chooser is not None and choice.offered(chooser)
+    wanted = max(limit * 3, choice.HITS) if chooses else limit * 3
+    hits = evidence(
+        con, store.search(con, query, wanted, doctype=doctype, domain=domain)
+    )
+    if not chooses:
+        return hits, 0, {}
+    return choice.order(con, query, hits, chooser, limit)
+
+
 def gather(
     con: sqlite3.Connection,
     question: str,
@@ -339,6 +364,7 @@ def gather(
     history: list[dict[str, str]] | None = None,
     note: str = "",
     regions: bool = False,
+    chooser: Any = None,
 ) -> Bundle:
     """The context for a question: one passage per document from the
     hybrid search (the matched chunk, or the document field for a hit that
@@ -346,15 +372,17 @@ def gather(
     ``history`` (earlier turns) rides along for the model and widens the
     search when the question leans on it. With ``regions``, the region of
     the library most of the first passages live in comes along with its
-    summary (``store.regions_of``), for a question about a whole field."""
+    summary (``store.regions_of``), for a question about a whole field.
+    A ``chooser`` (the answerer) orders the hits the passages are taken
+    from (``prax.answering.choice``); what that used is ``bundle.usage``."""
     bundle = Bundle(question=question.strip(), history=list(history or []), note=note)
     if not bundle.question:
         return bundle
     # hybrid search fuses at document level; the FTS-only fallback does not,
     # so one passage per document is enforced here and the search over-fetches
     query = search_query(bundle.question, bundle.history)
-    hits = evidence(
-        con, store.search(con, query, limit * 3, doctype=doctype, domain=domain)
+    hits, _, bundle.usage = first_hits(
+        con, query, limit, chooser, doctype=doctype, domain=domain
     )
     seen: set[int] = set()
     for h in hits:
@@ -531,6 +559,21 @@ class LocalAnswerer:
             repeat_penalty=self.repeat_penalty,
         )
 
+    def choose(
+        self, system: str, user: str, grammar: str
+    ) -> tuple[str, dict[str, int]]:
+        """The numbers of the hits to read first (``prax.answering.choice``)."""
+        think = self._think(self._stepper)
+        extra: dict[str, Any] = {"think_tokens": think} if think else {}
+        return self._stepper.chat(
+            system,
+            user,
+            grammar=grammar,
+            max_tokens=choice.CHOICE_TOKENS + think,
+            temperature=0.0,
+            **extra,
+        )
+
     @property
     def converses(self) -> bool:
         """Whether the runtime takes tool calls (``prax.answering.calls``)."""
@@ -607,12 +650,28 @@ class StubAnswerer:
         self,
         script: list[str] | None = None,
         calls: list[dict[str, Any]] | None = None,
+        picks: list[Any] | None = None,
     ) -> None:
         self.script = list(script or [])
+        # the replies to the choice of hits, in order (an exception is
+        # raised); None: this answerer does not choose
+        self.asked: list[str] = []
+        if picks is not None:
+            self.choose = self._choose
+            self.picks = list(picks)
         self.steps: list[dict[str, Any]] = []
         # surfing with tool calls: the assistant messages to play, in order
         # (an empty list answers at once); None surfs in lines
         self.calls = None if calls is None else list(calls)
+
+    def _choose(
+        self, system: str, user: str, grammar: str
+    ) -> tuple[str, dict[str, int]]:
+        self.asked.append(user)
+        reply = self.picks.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply, {"input_tokens": 100, "output_tokens": 3}
 
     @property
     def converses(self) -> bool:
@@ -875,6 +934,7 @@ def ask(
         history=clean_history(history),
         note=note,
         regions=regions,
+        chooser=answerer,
     )
     bundle.mode = mode
     out = bundle.to_dict()
@@ -883,6 +943,9 @@ def ask(
         return out
     t0 = time.monotonic()
     text, usage = answerer.answer(bundle)
+    usage = {
+        k: usage.get(k, 0) + bundle.usage.get(k, 0) for k in {**usage, **bundle.usage}
+    }
     out.update(
         answer=text.strip(),
         model=answerer.name,

@@ -2066,6 +2066,11 @@ action:
 - `drop` passages that are beside the point;
 - `answer`, when the passages kept say enough.
 
+With `steps.ask.choose: true` the answering model also chooses what it
+starts from: it is shown the titles and a line of the first 50 hits and
+names up to eight to read first, with steps or without. It is off by
+default (`docs/ask.md`).
+
 A grammar holds a local model to the two lines and to the passage
 numbers and document ids it has seen. The door's own search of the
 question is step 0. The answer is then written from the passages kept,

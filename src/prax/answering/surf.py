@@ -47,7 +47,13 @@ from prax.answering import ask
 
 STEPS = 8  # the default number of steps; 0 is the one-shot ask
 MAX_STEPS = 20
-HIT_CHARS = 500  # a search hit's passage in the loop: enough to judge it
+# the least a search hit's passage shows in the loop. It shows what the
+# one-shot ask hands over (ask.PASSAGE_CHARS) where the budget holds it: at
+# 500, 57% of the library's text chunks were cut, and with the answer past
+# the cut 42% of the answers were right against 95% (4,000 tokens of
+# reading, 2026-12-26)
+HIT_CHARS = 500
+HITS_SHARE = 0.6  # of the reading budget, what one full search may show
 READ_CHARS = 1500  # what one "read" step returns at LOCAL_TOKENS of reading
 # the most one read returns, however large the budget: some four thousand
 # tokens, a section of a paper rather than a paragraph (read_chars)
@@ -132,6 +138,14 @@ def read_chars(tokens: int) -> int:
     return max(READ_CHARS, min(READ_MAX, READ_CHARS * tokens // LOCAL_TOKENS))
 
 
+def hit_chars(tokens: int, limit: int) -> int:
+    """What a search hit shows under a reading budget of ``tokens`` with
+    ``limit`` hits a search: ``ask.PASSAGE_CHARS`` as long as one search
+    stays within ``HITS_SHARE`` of the budget, never under ``HIT_CHARS``."""
+    each = int(tokens * 4 * HITS_SHARE) // max(1, limit)
+    return max(HIT_CHARS, min(ask.PASSAGE_CHARS, each))
+
+
 def clamp(answerer: Any, steps: int | None, tokens: int | None) -> tuple[int, int]:
     """The budgets a request asked for, within what the answerer holds:
     ``steps`` in 0..MAX_STEPS (None: the host's ``steps.ask.steps``),
@@ -191,11 +205,18 @@ class Surf:
     tools: bool = True  # the packs' tools this host runs (False: without them)
     mode: str = "grounded"  # or open: the model's own knowledge beside
     read_chars: int = READ_CHARS  # what one read returns (read_chars())
+    hit_chars: int = HIT_CHARS  # what a search hit shows (hit_chars())
     passages: list[ask.Passage] = field(default_factory=list)
     seq: dict[int, int] = field(default_factory=dict)  # passage n -> where to read on
     dropped: set[int] = field(default_factory=set)  # passage numbers
     docs: dict[int, str] = field(default_factory=dict)  # id -> title, named so far
     chunks: set[int] = field(default_factory=set)  # chunk ids shown already
+    # of those, the ones shown in part: chunk id -> characters shown. A read
+    # goes on inside such a chunk; every other shown one is passed over
+    cut: dict[int, int] = field(default_factory=dict)
+    last: dict[int, int] = field(default_factory=dict)  # passage n -> its last chunk
+    picked: int = 0  # hits of the last search the model put first
+    found: int = 0  # hits that search had
     barren: dict[tuple[str, str], int] = field(default_factory=dict)  # what led nowhere
     log: list[str] = field(default_factory=list)
     worked: list[str] = field(default_factory=list)  # a pack tool's steps and answers
@@ -212,6 +233,16 @@ class Surf:
         """A call's token counts added to the surf's."""
         for k, v in usage.items():
             self.usage[k] = self.usage.get(k, 0) + int(v)
+
+    @property
+    def whole(self) -> set[int]:
+        """The chunks a read has nothing left to bring of."""
+        return self.chunks - self.cut.keys()
+
+    def after(self, n: int) -> int:
+        """Where reading on from passage ``n`` starts: after its last chunk,
+        or in it when it was cut."""
+        return self.seq.get(n, -1) - (1 if self.last.get(n) in self.cut else 0)
 
     def live(self) -> list[int]:
         return [p.n for p in self.kept]
@@ -275,11 +306,12 @@ class Surf:
             self.seq[p.n] = int(chunk["seq"])
         if p.chunk_id is not None:
             self.chunks.add(p.chunk_id)
+            self.last[p.n] = p.chunk_id
         self.docs.setdefault(doc_id, title)
         return p
 
 
-def _block(p: ask.Passage, tag: str = "") -> str:
+def _block(p: ask.Passage, tag: str = "", more: bool = False) -> str:
     where = " › ".join(p.heading) if p.heading else ""
     if p.page:
         where = f"{where}, p. {p.page}" if where else f"p. {p.page}"
@@ -290,7 +322,7 @@ def _block(p: ask.Passage, tag: str = "") -> str:
         head += f" [{p.kind}]"
     if tag:
         head += f" ({tag})"
-    block = f"{head}\n{p.text}"
+    block = f"{head}\n{p.text}" + (" …" if more else "")
     if p.nearby:
         block += "\n" + p.nearby_line()
     return block
@@ -305,16 +337,20 @@ def _flat(text: str, kind: str | None) -> str:
 # brought; the reads go through the store's read functions only.
 
 
-def do_search(con: sqlite3.Connection, s: Surf, query: str) -> tuple[str, list[int]]:
+def do_search(
+    con: sqlite3.Connection, s: Surf, query: str, chooser: Any = None
+) -> tuple[str, list[int]]:
     """Hybrid hits as new passages, one per document, skipping documents
-    set aside and chunks already shown."""
+    set aside and chunks already shown. A ``chooser`` orders the hits
+    (``ask.first_hits``): the surf's own first search has the answerer."""
     query = " ".join(query.split())
     if not query:
         return "search needs words", []
-    hits = ask.evidence(
-        con,
-        store.search(con, query, s.limit * 3, doctype=s.doctype, domain=s.domain),
+    hits, s.picked, usage = ask.first_hits(
+        con, query, s.limit, chooser, doctype=s.doctype, domain=s.domain
     )
+    s.found = len(hits)
+    s.add_usage(usage)
     dropped_docs = {p.doc_id for p in s.passages if p.n in s.dropped}
     blocks: list[str] = []
     added: list[int] = []
@@ -344,10 +380,13 @@ def do_search(con: sqlite3.Connection, s: Surf, query: str) -> tuple[str, list[i
                 chunk["nearby"] = ask.nearby_of(con, c["kind"], chunk_id)
         if not text:
             text = store.document_field(con, did) or h.get("snippet") or ""
-        text = _flat(text, h.get("kind"))[:HIT_CHARS]
-        p = s.add(did, chunk, text, h.get("title") or "")
+        text = _flat(text, h.get("kind"))
+        p = s.add(did, chunk, text[: s.hit_chars], h.get("title") or "")
+        more = len(text) > s.hit_chars
+        if more and "seq" in chunk:
+            s.cut[p.chunk_id or 0] = s.hit_chars
         added.append(p.n)
-        blocks.append(_block(p))
+        blocks.append(_block(p, more=more))
     if not blocks:
         return "no new hits", []
     # what the graph records about each hit's document rides along, as in
@@ -393,7 +432,7 @@ def do_read(con: sqlite3.Connection, s: Surf, arg: str) -> tuple[str, list[int]]
         doc_id, title, after, tag = (
             p.doc_id,
             p.title,
-            s.seq.get(p.n, -1),
+            s.after(p.n),
             f"after [{p.n}]",
         )
     else:
@@ -419,18 +458,18 @@ def do_read(con: sqlite3.Connection, s: Surf, arg: str) -> tuple[str, list[int]]
         if found is None:
             return f"doc {doc_id} has no text to read", []
         # land on that part, or go on from it when it has been read already
-        seen = found["chunk_id"] in s.chunks
+        seen = found["chunk_id"] in s.whole
         after = found["seq"] if seen else found["seq"] - 1
         tag = f"{'after' if seen else 'on'} {words!r}"
     chunks = store.read_chunks(
-        con, doc_id, after_seq=after, max_chars=s.read_chars, skip=s.chunks
+        con, doc_id, after_seq=after, max_chars=s.read_chars, skip=s.whole
     )
     if not chunks and after > -1:
         # the end of the document, or a part read already: go back for
         # whatever of it is still unread, so a reading always moves on
         # (a small model asked the same spent read five times running)
         chunks = store.read_chunks(
-            con, doc_id, after_seq=-1, max_chars=s.read_chars, skip=s.chunks
+            con, doc_id, after_seq=-1, max_chars=s.read_chars, skip=s.whole
         )
         tag = "the next part unread"
     if not chunks:
@@ -525,7 +564,25 @@ def _read(
     tag: str,
     con: sqlite3.Connection | None = None,
 ) -> tuple[str, list[int]]:
-    text = "\n\n".join(_flat(c["text"], c["kind"]) for c in chunks)
+    # a chunk shown in part goes on where it was cut, and one this reading
+    # cuts is noted, so the next one can
+    room = s.read_chars + 200
+    parts: list[str] = []
+    ends: dict[int, int] = {}
+    for i, c in enumerate(chunks):
+        if room <= 0:
+            chunks = chunks[:i]
+            break
+        start = s.cut.get(c["chunk_id"], 0)
+        whole = _flat(c["text"], c["kind"])
+        parts.append(whole[start : start + room])
+        ends[c["chunk_id"]] = start + len(parts[-1])
+        room -= len(parts[-1])
+        if ends[c["chunk_id"]] < len(whole):
+            chunks = chunks[: i + 1]
+            break
+        ends.pop(c["chunk_id"])
+    text = "\n\n".join(parts)
     first = dict(chunks[0])
     first["seq"] = chunks[-1]["seq"]
     if con is not None:
@@ -533,8 +590,11 @@ def _read(
         first["published"] = store.published_dates(con, [doc_id]).get(doc_id)
     for c in chunks:
         s.chunks.add(c["chunk_id"])
-    p = s.add(doc_id, first, text[: s.read_chars + 200], title)
-    return _block(p, tag), [p.n]
+        s.cut.pop(c["chunk_id"], None)
+    s.cut.update(ends)
+    p = s.add(doc_id, first, text, title)
+    s.last[p.n] = chunks[-1]["chunk_id"]
+    return _block(p, tag, more=bool(ends)), [p.n]
 
 
 def do_facts(con: sqlite3.Connection, s: Surf, arg: str) -> str:
@@ -802,6 +862,7 @@ def run(
         steps_left=steps,
         tokens_left=tokens,
         read_chars=read_chars(tokens),
+        hit_chars=hit_chars(tokens, max(1, min(limit, 20))),
     )
     emit = on_event or (lambda e: None)
     t0 = time.monotonic()
@@ -814,9 +875,10 @@ def run(
         emit({"event": "step", "step": step.to_dict()})
 
     t = time.monotonic()
-    result, added = do_search(con, s, s.query)
+    result, added = do_search(con, s, s.query, answerer)
     s.log += [f"Step 0 · search: {s.query}", s.spend(result), ""]
-    record(Step(0, "search", s.query), result, added, t)
+    chose = f"the model put {s.picked} of {s.found} hits first" if s.picked else ""
+    record(Step(0, "search", s.query, chose), result, added, t)
     for number, (result, added) in named_equations(con, s):
         # the question named it: the formula, read before the model's turn
         s.log += [f"Step 0 · read: equation ({number})", s.spend(result), ""]

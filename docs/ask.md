@@ -19,6 +19,18 @@ bundle comes back unanswered for the caller's own model. Claude Code
 gets the bundle over MCP by default. The Pi-class serving host, which
 loads no model, always returns the bundle.
 
+**The first search's order.** With `steps.ask.choose: true` in
+`prax.yaml` (or `PRAX_ASK_CHOOSE=yes` for one run; off by default),
+before either kind of answer the local model that answers sees the first 50 hits (`choice.HITS`), each as its
+title and 200 characters of the passage, and names up to eight to read
+first. The search's order follows them. This costs one short call of
+some 2,650 tokens. A bundle without an answer, Claude, and a first
+search whose hits all fit keep the search's order
+(`prax.answering.choice`). Later searches are not reordered. On 459
+questions of one fact it helped where little is read (one shot: 85.8%
+right against 76.0%) and was not shown to help with 12 steps and 47,000
+tokens of reading (93.7% against 91.9%).
+
 **Surfing** (`steps: 8` by default). Step 0 is the same search. From
 there the model chooses each step, sees what it brought, and stops
 when the passages it kept answer the question. The answer is then
@@ -79,8 +91,8 @@ cannot make calls, surf in lines. The default is `lines`.
 
 | Action | What it does | What comes back |
 |---|---|---|
-| `search: <words>` | the library's hybrid search again, in the model's own words | up to `passages` hits, one per document, 500 characters each, with what the graph records about each document. Documents already dropped and chunks already shown are skipped |
-| `read: [n]` | read on where passage n stopped | the next part of that document: ~1,500 characters at 10,000 tokens of reading, in proportion to the budget above it, at most 16,000 (`surf.read_chars`) |
+| `search: <words>` | the library's hybrid search again, in the model's own words | up to `passages` hits, one per document, 1,200 characters each (less, down to 500, where one search would show more than 60% of the reading budget: `surf.hit_chars`), with what the graph records about each document. Documents already dropped and chunks already shown are skipped |
+| `read: [n]` | read on where passage n stopped, inside its chunk when the passage shows only part of it (it then ends in `…`) | the next part of that document: ~1,500 characters at 10,000 tokens of reading, in proportion to the budget above it, at most 16,000 (`surf.read_chars`) |
 | `read: [n] <words>` | the part of that passage's document that holds those words | the chunk holding most of the words (a longer word counts more), and what follows it |
 | `read: [n] (2)` | equation (2) of that passage's document, by the paper's own number | that formula chunk and what follows it. A number the paper does not have returns the numbers it does have |
 | `read: doc <id>` | a document a result named, from its start | the same, from the top |
@@ -142,7 +154,7 @@ link.
 
 A result is charged against the reading budget when it is shown. A
 result that would overflow the budget is cut to what is left. A search
-costs about a thousand tokens, a reading about four hundred, a walk or
+costs up to about 2,500 tokens, a reading about four hundred, a walk or
 a facts call almost nothing. A model that searches three times has
 spent most of a local budget before it has read much. `GET /ask/config`
 reports the default and the ceiling for every model the host knows.
@@ -338,4 +350,5 @@ whose agent part you edited is left alone.
 | a move's arguments as a tool call | `calls.as_line`, which turns them into the action's line |
 | what the answer is written from | `ask.SYSTEM`, `ask.Bundle.as_message` |
 | the budgets and their ceilings | `surf.STEPS`, `surf.reading_bounds`, `steps.ask` in `prax.yaml` |
+| what the first search starts the answer from | `prax.answering.choice`, `steps.ask.choose` |
 | which model answers | `steps.ask.model`, `PRAX_ASK` for one run |

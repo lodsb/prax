@@ -76,6 +76,7 @@ steps:
   ask:
     model: local-server   # or `none`: the bundle alone, the caller's model answers
     # steps: 8            # surfing steps before the answer (0: the first search alone)
+    # choose: true        # a local model picks what it reads first out of 50 hits (default: false)
     # tokens: 4000        # their reading budget; clamped to the model's context
     #                     #   (n_ctx of the model above, less ~2,200 of prompt)
   titles:

@@ -227,6 +227,7 @@ SWITCHES = (
     Switch("extraction.standard_names", "PRAX_EXTRACT_STANDARD", False),
     Switch("extraction.world_dates", "PRAX_EXTRACT_DATES", False),
     Switch("private.referenced", None, True),
+    Switch("steps.ask.choose", "PRAX_ASK_CHOOSE", False),
 )
 
 
