@@ -337,13 +337,15 @@ def first_hits(
     limit: int,
     chooser: Any = None,
     *,
+    choose: bool | None = None,
     doctype: str | None = None,
     domain: str | None = None,
 ) -> tuple[list[store.SearchHit], int, dict[str, int]]:
     """The hits an ask starts from, how many of them ``chooser`` put first
     (``choice.order``), and what choosing used. Without a chooser, or where
-    the host turned the choice off, the search's order."""
-    chooses = chooser is not None and choice.offered(chooser)
+    neither the question (``choose``) nor the host asks for the choice, the
+    search's order."""
+    chooses = chooser is not None and choice.offered(chooser, choose)
     wanted = max(limit * 3, choice.HITS) if chooses else limit * 3
     hits = evidence(
         con, store.search(con, query, wanted, doctype=doctype, domain=domain)
@@ -365,6 +367,7 @@ def gather(
     note: str = "",
     regions: bool = False,
     chooser: Any = None,
+    choose: bool | None = None,
 ) -> Bundle:
     """The context for a question: one passage per document from the
     hybrid search (the matched chunk, or the document field for a hit that
@@ -374,7 +377,8 @@ def gather(
     the library most of the first passages live in comes along with its
     summary (``store.regions_of``), for a question about a whole field.
     A ``chooser`` (the answerer) orders the hits the passages are taken
-    from (``prax.answering.choice``); what that used is ``bundle.usage``."""
+    from where ``choose``, or the host, says so (``prax.answering.choice``);
+    what that used is ``bundle.usage``."""
     bundle = Bundle(question=question.strip(), history=list(history or []), note=note)
     if not bundle.question:
         return bundle
@@ -382,7 +386,7 @@ def gather(
     # so one passage per document is enforced here and the search over-fetches
     query = search_query(bundle.question, bundle.history)
     hits, _, bundle.usage = first_hits(
-        con, query, limit, chooser, doctype=doctype, domain=domain
+        con, query, limit, chooser, choose=choose, doctype=doctype, domain=domain
     )
     seen: set[int] = set()
     for h in hits:
@@ -815,7 +819,7 @@ def describe() -> dict[str, Any]:
     """What the door answers with and what it could use, for the UI, with
     the surfing budgets: the default number of steps and, per model, the
     default and largest reading budget in tokens, and which models may be
-    asked to think."""
+    asked to think and which to pick what they read first."""
     from prax.answering import surf
 
     d = models.describe("ask")
@@ -824,6 +828,7 @@ def describe() -> dict[str, Any]:
     opts = models.settings("ask")
     reading: dict[str, dict[str, int]] = {}
     thinks: list[str] = []
+    chooses: list[str] = []
     for name in dict.fromkeys([*d["models"], d["model"]]):
         s = models.spec(name)
         if s is None:
@@ -832,6 +837,8 @@ def describe() -> dict[str, Any]:
         reading[name] = {"default": min(hi, int(opts.get("tokens", lo))), "max": hi}
         if s.can_think:
             thinks.append(name)
+        if s.kind not in ("claude", "stub"):  # what LocalAnswerer runs
+            chooses.append(name)
     return {
         "default": d["model"],
         "runtime": d["runtime"],
@@ -840,6 +847,7 @@ def describe() -> dict[str, Any]:
         "steps": {"default": default_steps(), "max": surf.MAX_STEPS},
         "reading": reading,
         "thinks": thinks,  # the models a question may ask to think
+        "chooses": chooses,  # and to pick what they read first
     }
 
 
@@ -889,6 +897,7 @@ def ask(
     regions: bool = False,
     mode: str = "grounded",
     tools: bool = True,
+    choose: bool | None = None,
 ) -> dict[str, Any]:
     """Gather, then answer with ``answerer`` (None: the bundle alone, the
     caller's model answers). ``history`` is the conversation so far, as
@@ -902,7 +911,8 @@ def ask(
     store is only held while gathering; the model runs outside the
     lock. ``mode`` is ``grounded`` (the passages alone) or ``open`` (the
     model's own knowledge beside them, and an answer even when the search
-    finds nothing)."""
+    finds nothing). ``choose`` says whether the model picks what it reads
+    first (``prax.answering.choice``; None: the host's default)."""
     if mode not in MODES:
         raise ValueError(f"mode is {' or '.join(MODES)}, not {mode!r}")
     if steps > 0 and answerer is not None:
@@ -924,6 +934,7 @@ def ask(
             note=note,
             mode=mode,
             tools=tools,
+            choose=choose,
         )
     bundle = gather(
         con,
@@ -935,6 +946,7 @@ def ask(
         note=note,
         regions=regions,
         chooser=answerer,
+        choose=choose,
     )
     bundle.mode = mode
     out = bundle.to_dict()

@@ -49,14 +49,23 @@ function canThink(backend) {
   return name !== "none" && thinkers().includes(name);
 }
 
+// The models that can pick what they read first out of the first 50 hits
+// (/ask/config "chooses": the local ones); this browser keeps the tick.
+function canChoose(backend) {
+  const name = backend || (askConfig && askConfig.default) || "";
+  return ((askConfig && askConfig.chooses) || []).includes(name);
+}
+
 function renderComposer(p) {
   const backend = p.backend || "";
   const dflt = askConfig ? askConfig.default : "none";
   const names = (askConfig && askConfig.models) || [];
   const steps = (askConfig && askConfig.steps) || { default: 8, max: 20 };
   const reading = readingBounds(backend);
+  // novalidate: a model's reading budget is seldom a multiple of the arrows'
+  // 500, and the browser would refuse to send it; the door clamps them all
   return `
-  <form id="ask-form" class="composer" autocomplete="off">
+  <form id="ask-form" class="composer" autocomplete="off" novalidate>
     <textarea name="question" rows="1" placeholder="ask the library…" aria-label="question" autofocus>${esc(p.question || "")}</textarea>
     <button class="composer-send" title="ask (Enter; Shift+Enter for a new line)">Ask</button>
     <div class="composer-opts">
@@ -73,6 +82,7 @@ function renderComposer(p) {
       <label>steps <input name="steps" type="number" min="0" max="${steps.max}" value="${esc(p.steps != null ? p.steps : steps.default)}" title="how many steps the model surfs before answering (search again, read on, walk the graph, drop); 0 answers from the first search alone"></label>
       <label>reading <input name="tokens" type="number" min="1000" max="${reading.max}" step="500" value="${esc(p.tokens || reading.default)}" title="how much the steps may read, in tokens (at most ${reading.max} for this model)"></label>
       <label class="tick" title="think: the model thinks before it writes the answer (its steps do not); better answers, about three times as long. Only a model that can think may: ${esc(thinkers().join(", ") || "none here")}"><input name="think" type="checkbox" ${p.think ? "checked" : ""} ${canThink(backend) ? "" : "disabled"}> think</label>
+      <label class="tick" title="pick: the model looks over the first 50 hits and picks up to eight to read first, instead of taking them in the search's order; about a second more. Not for Claude"><input name="choose" type="checkbox" ${settings().ask_choose && canChoose(backend) ? "checked" : ""} ${canChoose(backend) ? "" : "disabled"}> pick</label>
       <label class="tick" title="open: the model may go past the library, with its own knowledge, derivations and code; what rests on the library stays cited, and a page it is kept on is never taken as the library's evidence"><input name="open" type="checkbox" ${p.open ? "checked" : ""}> open</label>
       <span id="ask-count"></span>
       <button type="button" id="ask-new" class="composer-new" hidden title="forget this conversation">New ask</button>
@@ -289,7 +299,8 @@ async function viewAsk(p) {
     // open: past the library too (the checkbox, or open=1 in the link)
     if (opts.open === true || opts.open === "1" || opts.open === "on") body.mode = "open";
     if (opts.think && canThink(opts.backend)) body.think = true;
-    turn.asked_with = { steps: body.steps, tokens: body.tokens, doctype: body.doctype, limit: body.limit, backend: body.backend, mode: body.mode, think: body.think };
+    if (canChoose(opts.backend)) body.choose = opts.choose == null ? settings().ask_choose : opts.choose;
+    turn.asked_with = { steps: body.steps, tokens: body.tokens, doctype: body.doctype, limit: body.limit, backend: body.backend, mode: body.mode, think: body.think, choose: body.choose };
     let r;
     try {
       if (!surfing) {
@@ -340,7 +351,7 @@ async function viewAsk(p) {
     box.value = "";
     autosize();
     if (location.hash !== "#ask") history.replaceState(null, "", "#ask");  // a reload shows the conversation, not a re-ask
-    ask(question, { backend: form.backend.value, doctype: form.doctype.value, limit: form.limit.value, steps: form.steps.value, tokens: form.tokens.value, open: form.open.checked, think: form.think.checked });
+    ask(question, { backend: form.backend.value, doctype: form.doctype.value, limit: form.limit.value, steps: form.steps.value, tokens: form.tokens.value, open: form.open.checked, think: form.think.checked, choose: form.choose.checked });
   });
   form.backend.addEventListener("change", () => {
     // the reading budget's ceiling is the chosen model's
@@ -351,7 +362,10 @@ async function viewAsk(p) {
     // only a model that can think may be asked to
     form.think.disabled = !canThink(form.backend.value);
     if (form.think.disabled) form.think.checked = false;
+    form.choose.disabled = !canChoose(form.backend.value);
+    form.choose.checked = !form.choose.disabled && settings().ask_choose;
   });
+  form.choose.addEventListener("change", () => saveSettings({ ...settings(), ask_choose: form.choose.checked }));
   box.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); }
   });

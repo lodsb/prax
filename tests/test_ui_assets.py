@@ -141,3 +141,12 @@ def test_an_original_is_sent_as_it_is(client: TestClient) -> None:
     ).json()
     headers, body = _raw(client, f"/doc/{pdf['doc_id']}/original")
     assert "content-encoding" not in headers and body.startswith(b"%PDF-1.4")
+
+
+def test_the_ask_form_sends_a_budget_that_is_no_multiple_of_its_step() -> None:
+    """A browser refuses to submit a number off its field's step, and a
+    model's default reading budget (46,977) seldom is on it."""
+    ui = Path(__file__).parents[1] / "src" / "prax" / "ui"
+    text = (ui / "view-ask.js").read_text(encoding="utf-8")
+    form = text[text.index('<form id="ask-form"') :]
+    assert "novalidate" in form[: form.index(">")]

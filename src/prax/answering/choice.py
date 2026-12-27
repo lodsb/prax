@@ -7,7 +7,8 @@ some two hundred characters of each hit, a local model picks out the ones
 to read in about a second. Its picks come first and the search's order
 follows, so a poor choice loses little.
 
-Off unless ``steps.ask.choose: true`` in ``prax.yaml``. With the steps and a
+Off unless the question asks for it (``POST /ask`` ``choose``, the ask page's
+"pick" box) or ``steps.ask.choose: true`` in ``prax.yaml``. With the steps and a
 reading budget of 47,000 tokens it is not shown to help: on 459 questions of
 one fact each Qwen4 had 93.7% right with it and 91.9% without, +1.7 points
 [-0.7, +3.9]. It helped where little is read: 85.8% against 76.0% in one
@@ -41,12 +42,17 @@ Reply with the numbers of up to 8 passages, the most useful first, separated by 
 commas."""
 
 
-def offered(answerer: Any) -> bool:
+def by_default() -> bool:
+    """What a question that does not say gets (``steps.ask.choose``)."""
+    return config.flag("steps.ask.choose", "PRAX_ASK_CHOOSE", False)
+
+
+def offered(answerer: Any, choose: bool | None = None) -> bool:
     """Whether the first search is ordered by this answerer: it can choose,
-    and the host lets it (``steps.ask.choose``)."""
-    return callable(getattr(answerer, "choose", None)) and config.flag(
-        "steps.ask.choose", "PRAX_ASK_CHOOSE", False
-    )
+    and the question asks for it (``choose``; None: the host's default)."""
+    if not callable(getattr(answerer, "choose", None)):
+        return False
+    return by_default() if choose is None else choose
 
 
 def grammar(n: int) -> str:

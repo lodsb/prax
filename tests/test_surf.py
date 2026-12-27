@@ -404,6 +404,39 @@ def test_save_keeps_the_trail(con: sqlite3.Connection) -> None:
     assert "- enough read — enough" in text
 
 
+def test_the_door_hands_the_question_s_choice_on(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for i in range(3):
+        client.post(
+            "/ingest", json={"text": f"reverb number {i} " * 30, "title": f"R{i}"}
+        )
+    answerer = ask.StubAnswerer(picks=["3"] * 4)
+    monkeypatch.setattr(ask, "current", lambda **kw: answerer)
+    asked = {"question": "reverb", "limit": 1}
+    for steps in (0, 1):
+        for choose, times in ((None, 0), (False, 0), (True, 1)):
+            answerer.asked.clear()
+            r = client.post("/ask", json={**asked, "steps": steps, "choose": choose})
+            assert r.status_code == 200 and len(answerer.asked) == times
+
+
+def test_the_config_names_the_models_that_can_choose(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    local = ask.models.ModelSpec(name="here", kind="openai", model="m")
+    paid = ask.models.ModelSpec(name="paid", kind="claude", model="c")
+    specs = {"here": local, "paid": paid}
+    monkeypatch.setattr(ask.models, "spec", specs.get)
+    monkeypatch.setattr(
+        ask.models,
+        "describe",
+        lambda step: {"model": "here", "runtime": "openai", "error": None},
+    )
+    monkeypatch.setattr(ask.catalog.Catalog, "answerers", lambda self: ["here", "paid"])
+    assert ask.describe()["chooses"] == ["here"]
+
+
 @pytest.fixture()
 def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setenv("PRAX_ASK", "stub")
@@ -1059,7 +1092,16 @@ def test_the_one_shot_ask_takes_the_model_s_choice_too(
     off = ask.StubAnswerer(picks=["3"])
     r = ask.ask(con, "reverb", answerer=off, limit=2)
     assert [p["doc_id"] for p in r["passages"]] == plain[:2] and off.asked == []
+    # the question's own word goes before the host's, with steps and without
+    for steps in (0, 2):
+        on = ask.StubAnswerer(picks=["3"])
+        r = ask.ask(con, "reverb", answerer=on, limit=2, steps=steps, choose=True)
+        assert r["passages"][0]["doc_id"] == plain[2] and len(on.asked) == 1
     monkeypatch.setenv("PRAX_ASK_CHOOSE", "yes")
+    for steps in (0, 2):
+        off = ask.StubAnswerer(picks=["3"])
+        r = ask.ask(con, "reverb", answerer=off, limit=2, steps=steps, choose=False)
+        assert r["passages"][0]["doc_id"] == plain[0] and off.asked == []
     r = ask.ask(con, "reverb", answerer=ask.StubAnswerer(picks=["3, 1"]), limit=2)
     assert [p["doc_id"] for p in r["passages"]] == [plain[2], plain[0]]
     # all the hits fit: there is nothing to choose, and nothing is asked

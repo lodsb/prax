@@ -19,9 +19,11 @@ bundle comes back unanswered for the caller's own model. Claude Code
 gets the bundle over MCP by default. The Pi-class serving host, which
 loads no model, always returns the bundle.
 
-**The first search's order.** With `steps.ask.choose: true` in
-`prax.yaml` (or `PRAX_ASK_CHOOSE=yes` for one run; off by default),
-before either kind of answer the local model that answers sees the first 50 hits (`choice.HITS`), each as its
+**The first search's order.** A question can have the model pick what it
+reads first: `choose: true` in `POST /ask`, or the ask page's "pick" box,
+which starts ticked and is remembered by the browser. Where the question
+does not say, `steps.ask.choose` in `prax.yaml` does (`PRAX_ASK_CHOOSE`
+for one run; off by default). Then, before either kind of answer the local model that answers sees the first 50 hits (`choice.HITS`), each as its
 title and 200 characters of the passage, and names up to eight to read
 first. The search's order follows them. This costs one short call of
 some 2,650 tokens. A bundle without an answer, Claude, and a first

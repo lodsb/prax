@@ -31,7 +31,7 @@ const statusEl = document.getElementById("status");
 // thing the door sees). The theme is also applied by an inline script in
 // index.html before the first paint, so a reload does not flash.
 const SETTINGS_KEY = "prax.settings";
-const SETTINGS_DEFAULTS = { theme: "system", ask_limit: 8, search_limit: 20, faces: true };
+const SETTINGS_DEFAULTS = { theme: "system", ask_limit: 8, ask_choose: true, search_limit: 20, faces: true };
 const THEMES = ["bindery", "dessau", "riso", "cyanotype", "night", "funk"];  // docs/design/BRIEF.md
 const OLD_THEMES = { light: "bindery", dark: "night", paper: "bindery" };
 
@@ -66,6 +66,7 @@ function openSettings(focusToken) {
   form.theme.onchange = () => applyTheme(form.theme.value);  // a live preview
   dlg.onclose = () => {
     const next = {
+      ...settings(),  // what is set elsewhere stays (faces, the ask page's pick)
       theme: form.theme.value,
       ask_limit: Math.max(1, Math.min(20, Number(form.ask_limit.value) || 8)),
       search_limit: Math.max(5, Math.min(100, Number(form.search_limit.value) || 20)),

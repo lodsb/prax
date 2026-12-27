@@ -338,16 +338,27 @@ def _flat(text: str, kind: str | None) -> str:
 
 
 def do_search(
-    con: sqlite3.Connection, s: Surf, query: str, chooser: Any = None
+    con: sqlite3.Connection,
+    s: Surf,
+    query: str,
+    chooser: Any = None,
+    choose: bool | None = None,
 ) -> tuple[str, list[int]]:
     """Hybrid hits as new passages, one per document, skipping documents
     set aside and chunks already shown. A ``chooser`` orders the hits
-    (``ask.first_hits``): the surf's own first search has the answerer."""
+    (``ask.first_hits``, ``choose``): the surf's own first search has the
+    answerer."""
     query = " ".join(query.split())
     if not query:
         return "search needs words", []
     hits, s.picked, usage = ask.first_hits(
-        con, query, s.limit, chooser, doctype=s.doctype, domain=s.domain
+        con,
+        query,
+        s.limit,
+        chooser,
+        choose=choose,
+        doctype=s.doctype,
+        domain=s.domain,
     )
     s.found = len(hits)
     s.add_usage(usage)
@@ -840,6 +851,7 @@ def run(
     note: str = "",
     mode: str = "grounded",
     tools: bool = True,
+    choose: bool | None = None,
 ) -> dict[str, Any]:
     """Surf, then answer. Step 0 is the door's own search of the question
     (what the one-shot ask starts from); the model's steps follow, up to
@@ -875,7 +887,7 @@ def run(
         emit({"event": "step", "step": step.to_dict()})
 
     t = time.monotonic()
-    result, added = do_search(con, s, s.query, answerer)
+    result, added = do_search(con, s, s.query, answerer, choose)
     s.log += [f"Step 0 · search: {s.query}", s.spend(result), ""]
     chose = f"the model put {s.picked} of {s.found} hits first" if s.picked else ""
     record(Step(0, "search", s.query, chose), result, added, t)

@@ -48,6 +48,7 @@ class AskReq(BaseModel):
     mode: str = "grounded"  # or open: the model's own knowledge beside the passages
     tools: bool = True  # the packs' tools in the surf (False: without them)
     think: bool = False  # the answer thinks, the steps not (ask.THINK_LEVEL)
+    choose: bool | None = None  # the model picks what it reads first; None: the host's
 
 
 class SaveReq(BaseModel):
@@ -77,7 +78,9 @@ def ask(req: AskReq, request: Request) -> Any:
     (``ask.OPEN_SYSTEM``): the passages cited where used, the rest the
     model's own, said so. ``think`` lets the answer think (the steps
     still do not), on a model that can (``ModelSpec.can_think``; 400
-    otherwise): about three times as long on Strata."""
+    otherwise): about three times as long on Strata. ``choose`` lets a
+    local model pick what it reads first out of the first 50 hits
+    (``prax.answering.choice``); no other answerer does, whatever it says."""
     if req.mode not in ask_mod.MODES:
         raise HTTPException(400, f"mode is {' or '.join(ask_mod.MODES)}")
     answerer = (
@@ -116,6 +119,7 @@ def ask(req: AskReq, request: Request) -> Any:
         "regions": req.regions,
         "mode": req.mode,
         "tools": req.tools,
+        "choose": req.choose,
     }
     model = req.backend if answerer is not None and req.backend else None
     if not req.stream:
