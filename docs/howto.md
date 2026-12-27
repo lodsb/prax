@@ -1984,13 +1984,41 @@ the store:
 | `ask` | `ask` at `steps.ask.steps` over `questions-relations.yaml` | the expected document | a cited passage matches |
 | `vision` | the vision prompt on 15 figures | none | the readings side by side, for a person |
 | `schematics` | the vision prompt on 20 circuit figures, those an earlier reading named a resistor in (`--schematics N`) | none | designators and values named (`suites.parts_named`); the readings side by side, for a person |
+| `reads` | 120 questions of one passage (`facts.yaml`, `--questions N`), each with nothing, with what the search finds and with its passage | the expected answer, by a marker | right with what was found |
+| `quote` | the same questions, with a last line quoting the words that state the answer | the passages shown | the quote stands there |
+| `again` | `ask` with the host's steps, 40 questions whose document the first search misses (`--again N`) | the question's document | it is among the passages in the end |
+
+`reads` needs a marker, a model that is not measured in the run:
+
+    ... prax bench server-new --suite reads quote again --marker server-27b
+
+The marker is asked once all models have answered, so the card changes
+hands once more. It calls an answer `right`, `none` (no answer) or
+`other`. `other` is not the same as wrong: the answer may rest on another
+passage than the one the question was made from. Compare two models by
+`right`. With nothing given, `right` says what a model knows by heart, and
+`other` how often it guesses instead of saying so. If the marker does not
+come up, the answers are kept in `bench/<stamp>-unmarked.json`, and `prax
+bench --mark FILE --marker server-27b` marks them later. Check a new marker
+against some thirty answers marked by yourself before you trust it.
+
+`facts.yaml` holds a library's own questions, and `scripts/make_facts.py
+library` writes one: a model writes a question from a passage of each
+document, rules drop the ones that lean on the document or copy it, and
+a second model sifts them. Use models you do not mean to measure. The file
+holds the library's text, so keep it out of a public repository. Without
+a library of your own, `scripts/make_facts.py graphrag` builds a store and
+a set from the public GraphRAG-Bench. The scores are not comparable with
+the published ones, which other prompts and a paid model marked.
 
 `PRAX_CONFIG` names the live prax.yaml, so the bench sees the host's
 models and roles while it reads the copy. It refuses the live data
 directory: an ask records its query, and a measurement writes nothing
 there. Each model's role holds the card for all of its suites (`prax up
 --swap ROLE --hold`, given back at the end), so a run swaps once a
-model. Documents are drawn with `--seed` (3) and never a personal one.
+model. When another program takes the card in the middle, a question of
+`ask`, `reads`, `quote` or `again` waits up to four hours for its server
+(`card.PATIENCE_S`). A search never shows a personal document to the model. Documents are drawn with `--seed` (3) and never a personal one.
 A reply off the step's format is counted apart (`off format`) from a
 wrong answer. The verdict beside each other model is `better` or
 `worse` when it differs by more than 5% of the items (at least two),

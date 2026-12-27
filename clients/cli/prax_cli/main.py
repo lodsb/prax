@@ -472,7 +472,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="measure models on the steps they could serve, on a store copy",
         description=(
             "Each suite asks the models what a step asks — dates, titles,"
-            " extract, ask, vision — and scores the answers against a reference"
+            " extract, ask, vision — or what a model does with the library's"
+            " text — reads, quote, again — and scores the answers against a reference"
             " no model under test wrote, beside the model the step uses now."
             " The card is held for each model in turn through prax up. Run it"
             " on a copy of the store: PRAX_DATA_DIR=<copy>."
@@ -481,13 +482,18 @@ def build_parser() -> argparse.ArgumentParser:
             "examples:\n"
             "  PRAX_DATA_DIR=~/prax-copy prax bench server-q4\n"
             "  PRAX_DATA_DIR=~/prax-copy prax bench server-q4 --suite dates titles\n"
-            "  PRAX_DATA_DIR=~/prax-copy prax bench strata-flash --suite vision"
+            "  PRAX_DATA_DIR=~/prax-copy prax bench strata-flash --suite vision\n"
+            "  PRAX_DATA_DIR=~/prax-copy prax bench server-new --suite reads quote"
+            " --marker server-27b"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    s.add_argument("models", nargs="+", help="models: entries of prax.yaml")
+    s.add_argument("models", nargs="*", help="models: entries of prax.yaml")
     s.add_argument(
-        "--suite", nargs="+", help="dates, titles, extract, ask, vision (default: all)"
+        "--suite",
+        nargs="+",
+        help="dates, titles, extract, ask, vision, schematics, reads, quote, again"
+        " (default: all)",
     )
     s.add_argument(
         "--against",
@@ -497,11 +503,23 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--sample", type=int, help="documents for dates and titles (120)")
     s.add_argument("--figures", type=int, help="figures for vision (15)")
     s.add_argument("--schematics", type=int, help="figures for schematics (20)")
+    s.add_argument("--questions", type=int, help="of facts.yaml, reads and quote (120)")
+    s.add_argument("--again", type=int, help="of facts.yaml, missed by search (40)")
+    s.add_argument(
+        "--marker",
+        help="the model that marks the answers of reads: one that is not measured",
+    )
+    s.add_argument(
+        "--mark",
+        metavar="FILE",
+        help="mark the answers an earlier run left without a mark (its"
+        " -unmarked.json), with --marker",
+    )
     s.add_argument("--seed", type=int, default=3)
     s.add_argument(
         "--sets",
         default="tests/eval",
-        help="where extract.yaml and the question sets are",
+        help="where extract.yaml, facts.yaml and the question sets are",
     )
     s.add_argument(
         "--ask-set",

@@ -4,14 +4,17 @@ report compares each model with the step's own and shows no title."""
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 from prax import models, store
-from prax.bench import card, run, suites
+from prax.answering import ask
+from prax.bench import card, facts, making, run, suites
 from prax.bench.suites import Options, Score
 
 HOST = """\
@@ -301,3 +304,269 @@ def test_the_schematics_suite_draws_only_figures_called_a_schematic(
     store.index_text(con, d, text)
     assert {r for _, r in store.pictured_figures(con)} == {a, b}
     assert [r for _, r in store.pictured_figures(con, "schematic")] == [a]
+
+
+# ------------------------------------------------- the suites over facts.yaml
+
+PASSAGE = "The Tarn 12 is a small wind turbine; its blades are carved from beech."
+
+
+def _fact_set(con: sqlite3.Connection, where: Path, n: int = 3) -> list[int]:
+    """``n`` documents with a question each, and their facts.yaml."""
+    ids, rows = [], []
+    for i in range(n):
+        text = f"# Turbine {i}\n\n{PASSAGE} It is number {i} of the series.\n"
+        d = store.register(con, text.encode(), mime="text/markdown", title=f"T{i}")
+        store.index_text(con, d["doc_id"], text)
+        ids.append(d["doc_id"])
+        q = f"What are the blades of turbine {i} made of?"
+        rows.append({"q": q, "answer": "beech", "source": PASSAGE, "doc": ids[-1]})
+    where.mkdir(exist_ok=True)
+    (where / "facts.yaml").write_text(yaml.safe_dump({"questions": rows}))
+    return ids
+
+
+def _marks(system: str, user: str) -> str:
+    given = user.split("Given answer:")[1]
+    return "right" if "beech" in given else "none" if "know" in given else "wrong"
+
+
+def test_the_marker_marks_once_every_model_has_answered(
+    con: sqlite3.Connection, host: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ids = _fact_set(con, tmp_path / "sets")
+    store.set_sensitivity(con, ids[0], "personal")
+    order: list[str] = []
+
+    def says(name: str, with_text: str) -> Any:
+        def reply(system: str, user: str) -> str:
+            order.append(name)
+            return with_text if "Passages" in user else "don't know"
+
+        return reply
+
+    def marker(system: str, user: str) -> str:
+        order.append("marker")
+        return _marks(system, user)
+
+    _replies(
+        monkeypatch,
+        {"now": says("now", "beech [1]"), "new": says("new", "oak"), "priced": marker},
+    )
+    o = Options(sets=tmp_path / "sets", marker="priced")
+    result = run.bench(["new"], suites=["reads"], against="now", options=o,
+                       allow_paid=True)  # fmt: skip
+    now, new = result["scores"]
+    # two questions of open documents, each asked three ways
+    assert now.n == new.n == 2 and order == ["now"] * 6 + ["new"] * 6 + ["marker"] * 12
+    assert (now.metrics["found: right"], now.metrics["source: right"]) == (2, 2)
+    assert now.metrics["nothing: none"] == 2
+    assert (new.metrics["found: right"], new.metrics["found: other"]) == (0, 2)
+    text = run.report(result)
+    assert "| reads: found: right | 2 of 2 | 0 of 2 (close) |" in text
+    # neither a question nor an answer is kept
+    kept = run.save(result, text, host / "bench").with_suffix(".json").read_text()
+    assert "beech" not in kept and "blades" not in kept and '"found": "right"' in kept
+
+
+def test_no_model_marks_its_own_answers(
+    con: sqlite3.Connection, host: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fact_set(con, tmp_path / "sets")
+    asked = {"suites": ["reads"], "against": "none"}
+    with pytest.raises(ValueError, match="cannot mark"):
+        run.bench(["new"], options=Options(marker="new"), **asked)  # type: ignore[arg-type]
+    text = (host / "prax.yaml").read_text(encoding="utf-8")
+    twin = '  twin: {kind: openai, base_url: "http://127.0.0.1:8/v1", model: new}\n'
+    (host / "prax.yaml").write_text(text.replace("  paid:", twin + "  paid:"))
+    with pytest.raises(ValueError, match="cannot mark"):  # the same weights
+        run.bench(["new"], options=Options(marker="twin"), **asked)  # type: ignore[arg-type]
+    result = run.bench(
+        ["new"], options=Options(sets=tmp_path / "sets"), **asked  # type: ignore[arg-type]
+    )  # fmt: skip
+    assert "--marker" in result["skipped"]["reads"]
+
+
+def test_a_marker_that_goes_away_leaves_no_half_marked_score(
+    con: sqlite3.Connection, host: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fact_set(con, tmp_path / "sets")
+
+    def gone(system: str, user: str) -> str:
+        raise models.ServerNotReady("loading")
+
+    _replies(monkeypatch, {"new": lambda s, u: "beech", "now": gone})
+    monkeypatch.setattr(card.patient, "__defaults__", (0.0,))
+    o = Options(sets=tmp_path / "sets", marker="now")
+    result = run.bench(["new"], suites=["reads"], against="none", options=o)
+    assert result["scores"] == [] and "not marked" in result["skipped"]["reads of new"]
+    # its answers are kept, and marked when the marker is back
+    kept = run.unmarked_file(run.save(result, "", tmp_path / "bench"))
+    _replies(monkeypatch, {"now": _marks})
+    with pytest.raises(ValueError, match="cannot mark"):
+        run.mark_kept(kept, "new")
+    again = run.mark_kept(kept, "now")
+    [score] = again["scores"]
+    assert (score.value, score.n) == (3, 3) and again["unmarked"] == []
+    assert score.items[0]["found"] == "right" and score.note == "by now"
+    where = run.save(again, run.report(again), tmp_path / "marked")
+    assert not run.unmarked_file(where).exists()
+
+
+def test_loading_time_stands_still_while_another_program_has_the_card(
+    host: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = [0.0]
+    monkeypatch.setattr(card.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(
+        card.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + 100)
+    )
+    monkeypatch.setattr(card, "ready", lambda spec: clock[0] >= 2000)
+    waits = {"roles": {"r": {"waits": "the card"}}}
+    monkeypatch.setattr(card.process, "status", lambda where: waits)
+    spec = models.spec("new")
+    assert spec is not None
+    card._until_ready(spec, "r", host, 600.0)  # 2,000 s behind another
+    clock[0] = 0.0
+    monkeypatch.setattr(card.process, "status", lambda where: {"roles": {"r": {}}})
+    with pytest.raises(card.CardError, match="within 600 s"):
+        card._until_ready(spec, "r", host, 600.0)
+
+
+def test_a_quote_is_looked_for_in_the_passages_shown() -> None:
+    shown = [PASSAGE, "It was sold in 1987."]
+    said = "Beech [1].\nQuote [1]: "
+    q = "What is the Tarn 12?"
+    assert facts.checked(said + "blades are carved from beech", shown, q) == "stands"
+    assert facts.checked(said + "a small wind ... carved from beech", shown, q) == (
+        "stands"
+    )
+    assert facts.checked(said + "blades are carved from oak", shown, q) == "not there"
+    assert facts.checked(said + "beech", shown, q) == "short"
+    assert facts.checked("Beech [1].", shown, q) == "no quote"
+    # a number nobody stated; the 12 and a citation's are no such thing
+    wrong = "In 1988 [2].\nQuote [2]: It was sold in"
+    assert facts.checked(wrong, shown, q) == "number"
+    assert facts.checked(wrong.replace("1988", "The Tarn 12, 1987"), shown, q) == (
+        "stands"
+    )
+
+
+def test_again_asks_what_the_first_search_misses(
+    con: sqlite3.Connection, host: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ids = _fact_set(con, tmp_path / "sets", 2)
+    text = "# Icing\n\nRime ice takes 14 percent of its power at the Holm station.\n"
+    d = store.register(con, text.encode(), mime="text/markdown", title="I")["doc_id"]
+    store.index_text(con, d, text)
+    row = {
+        "q": "turbine blades beech",
+        "answer": "14 percent",
+        "source": text,
+        "doc": d,
+    }
+    path = tmp_path / "sets" / "facts.yaml"
+    rows = yaml.safe_load(path.read_text())["questions"]
+    path.write_text(yaml.safe_dump({"questions": [*rows, row]}))
+    spec = models.spec("new")
+    assert spec is not None and d not in ids
+    o = Options(sets=tmp_path / "sets")
+    for script, found in ((["note: more\nsearch: rime ice Holm"], 1), ([], 0)):
+        monkeypatch.setattr(
+            ask, "answerer_named", lambda name, s=script: ask.StubAnswerer(list(s))
+        )
+        got = facts.again(con, spec, o)
+        assert (got.n, got.value, got.metrics["searched again"]) == (1, found, found)
+        assert got.items[0]["doc"] == d
+
+
+def test_a_server_that_lost_the_card_is_asked_again(
+    host: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(card, "READY_STEP_S", 0.0)
+    tries = iter([models.ServerNotReady("loading"), "there"])
+
+    def call() -> str:
+        got = next(tries)
+        if isinstance(got, Exception):
+            raise got
+        return str(got)
+
+    spec = models.spec("new")
+    assert spec is not None
+    assert card.patient(spec, call)[0] == "there"
+    with pytest.raises(models.ServerNotReady):
+        card.patient(spec, lambda: _raise(models.ServerNotReady("gone")), wait_s=0.0)
+
+
+def _raise(exc: Exception) -> str:
+    raise exc
+
+
+# ------------------------------------------------------- making such a set
+
+
+def test_a_written_question_is_held_to_the_rules() -> None:
+    q = "What are the blades of the Tarn 12 turbine made of?"
+    assert making.refused("fact", q, "beech", PASSAGE) == ""
+    assert making.refused("fact", "none", "", PASSAGE) == "none made"
+    assert making.refused("fact", q, "word " * 13, PASSAGE) == "answer length"
+    assert making.refused("why", q, "word " * 13, PASSAGE) == ""
+    assert making.refused("fact", q, "Tarn 12", PASSAGE) == "answer in the question"
+    leans = "What does the paper say of blades?"
+    assert making.refused("fact", leans, "beech", PASSAGE) == "speaks of the document"
+    copied = "Is it true that the Tarn 12 is a small wind turbine?"
+    assert making.refused("fact", copied, "yes", PASSAGE) == "copied"
+
+
+def test_a_set_is_written_by_one_model_and_sifted_by_another(
+    con: sqlite3.Connection, host: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ids = []
+    for i in range(4):
+        body = "\n\n".join(
+            f"# Part {k}\n\n" + f"Turbine {i} has a hub of iron, part {k}. " * 15
+            for k in range(6)
+        )
+        d = store.register(con, body.encode(), mime="text/markdown", title=f"T{i}")
+        store.index_text(con, d["doc_id"], body)
+        ids.append(d["doc_id"])
+    store.set_sensitivity(con, ids[0], "personal")
+    seen: list[str] = []
+
+    def writer(system: str, user: str) -> str:
+        seen.append(user)
+        return '{"question": "Which metal is a Tarn hub cast in?", "answer": "steel"}'
+
+    def sifter(system: str, user: str) -> str:
+        return "yes" if len(seen) and "Turbine 1" in user else "No."
+
+    _replies(monkeypatch, {"now": writer, "new": sifter})
+    got = making.write(con, "now", "new", 3)
+    assert [x["doc"] for x in got] == [ids[1]] and len(seen) == 3
+    assert not any("Turbine 0" in u for u in seen)  # never a personal one
+    with pytest.raises(ValueError, match="its own questions"):
+        making.write(con, "now", "now", 3)
+    path = tmp_path / "sets" / "facts.yaml"
+    making.save(path, got, "a test")
+    assert [f.doc for f in facts.facts(con, Options(sets=path.parent))] == [ids[1]]
+    with pytest.raises(ValueError, match="already"):
+        making.save(path, got, "a test")
+
+
+def test_the_public_set_brings_its_own_store(
+    con: sqlite3.Connection, host: Path, tmp_path: Path
+) -> None:
+    corpus = {"corpus_name": "Medical", "context": f"{PASSAGE} " * 30}
+    rows = [
+        {"question": f"q{i}", "answer": "beech", "source": "Medical", "evidence": "e",
+         "question_type": kind}
+        for i, kind in enumerate(("Fact Retrieval", "Creative Generation"))
+    ]  # fmt: skip
+    (tmp_path / "medical.json").write_text(json.dumps(corpus))
+    (tmp_path / "medical_questions.json").write_text(json.dumps(rows))
+    got = making.graphrag(con, tmp_path, "medical")
+    assert [(x["q"], x["source"]) for x in got] == [("q0", "e")]
+    assert store.get_document(con, got[0]["doc"]) is not None
+    with pytest.raises(ValueError, match="empty"):
+        making.graphrag(con, tmp_path, "medical")

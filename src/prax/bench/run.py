@@ -23,6 +23,7 @@ document ids and scores, never a title.
 from __future__ import annotations
 
 import json
+import sqlite3
 import time
 from collections.abc import Callable
 from dataclasses import asdict
@@ -30,8 +31,11 @@ from pathlib import Path
 from typing import Any
 
 from prax import config, models, store
-from prax.bench import card
-from prax.bench.suites import SUITES, Options, Score, Skipped
+from prax.bench import card, facts
+from prax.bench import suites as steps
+from prax.bench.suites import Options, Pending, Score, Skipped
+
+SUITES = {**steps.SUITES, **facts.SUITES}
 
 CLOSE = 0.05  # a difference of fewer items than this share is noise
 
@@ -95,11 +99,57 @@ def bench(
         raise ValueError(
             f"{here} is the live store: measure on a copy (PRAX_DATA_DIR=<copy>)"
         )
+    planned = plan(candidates, suites, against)
+    if o.marker:
+        _marker_stands_apart(o.marker, list(planned))
     con = store.connect()
     store.init_db(con)
+    # no suite shows a model a personal document, whatever its search finds
+    held = store.VIEWER.set(store.Viewer("bench"))
+    try:
+        scores, skipped = _run(con, planned, o, allow_paid, say)
+    finally:
+        store.VIEWER.reset(held)
+    unmarked = _mark(scores, skipped, o.marker, allow_paid, say)
+    return {
+        "at": store.now(),
+        "store": str(here),
+        "candidates": candidates,
+        "against": against,
+        "baselines": baselines(suites, against),
+        "options": {**asdict(o), "sets": str(o.sets)},
+        "scores": scores,
+        "skipped": skipped,
+        "unmarked": unmarked,
+    }
+
+
+def _marker_stands_apart(marker: str, measured: list[str]) -> None:
+    """A model does not mark its own answers, under another name either."""
+    spec = models.spec(marker)
+    if spec is None:
+        raise ValueError(f"no model {marker!r} in prax.yaml to mark the answers")
+    for name in measured:
+        other = models.spec(name)
+        same = other is not None and other.model and other.model == spec.model
+        if name == marker or same:
+            raise ValueError(
+                f"{marker} is measured in this run ({name}) and cannot mark it:"
+                " name another --marker"
+            )
+
+
+def _run(
+    con: sqlite3.Connection,
+    planned: dict[str, list[str]],
+    o: Options,
+    allow_paid: bool,
+    say: Callable[[str], None],
+) -> tuple[list[Score], dict[str, str]]:
+    """Each model's suites while it holds the card."""
     scores: list[Score] = []
     skipped: dict[str, str] = {}
-    for model, names in plan(candidates, suites, against).items():
+    for model, names in planned.items():
         try:
             with card.hold(model, allow_paid=allow_paid, say=say) as spec:
                 for name in names:
@@ -115,16 +165,55 @@ def bench(
         except card.CardError as exc:
             skipped[f"{model}"] = str(exc)
             say(f"{model}: {exc}")
-    return {
-        "at": store.now(),
-        "store": str(here),
-        "candidates": candidates,
-        "against": against,
-        "baselines": baselines(suites, against),
-        "options": {**asdict(o), "sets": str(o.sets)},
-        "scores": scores,
-        "skipped": skipped,
-    }
+    return scores, skipped
+
+
+def _mark(
+    scores: list[Score],
+    skipped: dict[str, str],
+    marker: str | None,
+    allow_paid: bool,
+    say: Callable[[str], None],
+) -> list[Score]:
+    """The answers that wait for a mark, marked. Those of a marker that
+    does not come up or goes away leave ``scores`` and are returned, for
+    ``save`` to keep: a run's answers cost hours."""
+    waiting = [s for s in scores if s.pending]
+    if not waiting or not marker:
+        return []
+    say(f"{marker}: marks {sum(len(s.pending) for s in waiting)} answers")
+    try:
+        with card.hold(marker, allow_paid=allow_paid, say=say) as spec:
+            facts.mark(waiting, spec)
+    except (card.CardError, models.ServerNotReady) as exc:
+        say(f"{marker}: {exc}")
+        left = [s for s in waiting if s.pending]
+        for s in left:
+            scores.remove(s)
+            skipped[f"{s.suite} of {s.model}"] = f"not marked: {exc}"
+        return left
+    return []
+
+
+def mark_kept(
+    path: Path,
+    marker: str,
+    *,
+    allow_paid: bool = False,
+    say: Callable[[str], None] = print,
+) -> dict[str, Any]:
+    """The run whose unmarked answers ``path`` keeps (``save``), marked now:
+    a result as ``bench`` gives one."""
+    result: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    scores = [_read(row) for row in result["unmarked"]]
+    _marker_stands_apart(marker, [s.model for s in scores])
+    for s in scores:
+        s.note = f"by {marker}"
+    result["options"]["marker"] = marker
+    result["skipped"] = {}
+    result["scores"] = scores
+    result["unmarked"] = _mark(scores, result["skipped"], marker, allow_paid, say)
+    return result
 
 
 def report(result: dict[str, Any]) -> str:
@@ -201,8 +290,36 @@ def save(result: dict[str, Any], text: str, out: Path | None = None) -> Path:
     where.mkdir(parents=True, exist_ok=True)
     stamp = time.strftime("%Y-%m-%d-%H%M%S")
     (where / f"{stamp}.md").write_text(text, encoding="utf-8")
-    data = {**result, "scores": [asdict(s) for s in result["scores"]]}
+    data = {**result, "scores": [_kept(s) for s in result["scores"]]}
+    unmarked = data.pop("unmarked", None)
+    if unmarked:
+        # with the answers: the library's text, on this host only
+        whole = {**data, "scores": [], "unmarked": [asdict(s) for s in unmarked]}
+        unmarked_file(where / f"{stamp}.md").write_text(
+            json.dumps(whole, ensure_ascii=False), encoding="utf-8"
+        )
     (where / f"{stamp}.json").write_text(
         json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8"
     )
     return where / f"{stamp}.md"
+
+
+def unmarked_file(report: Path) -> Path:
+    """Where ``save`` keeps the answers of a run nobody marked."""
+    return report.with_name(f"{report.stem}-unmarked.json")
+
+
+def _read(row: dict[str, Any]) -> Score:
+    """A score as ``save`` wrote it, its waiting answers on its items again."""
+    s = Score(**{**row, "pending": []})
+    items = {i["q"]: i for i in s.items}
+    s.pending = [
+        Pending(**{**p, "item": items[p["item"]["q"]]}) for p in row["pending"]
+    ]
+    return s
+
+
+def _kept(s: Score) -> dict[str, Any]:
+    kept = asdict(s)
+    kept.pop("pending")  # the library's text
+    return kept

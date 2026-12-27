@@ -110,7 +110,8 @@ revisit threshold, under "Decision thresholds" below.
    `bench_world_dates.py`,
    `compare_extractors.py`, `bench_extractor.py`,
    `make_zotero_fixture.py`, `prax bench` (`prax.bench`, through `prax.store`
-   on a copy only: it refuses the supervisor's data directory), and
+   on a copy only: it refuses the supervisor's data directory),
+   `make_facts.py` (its question sets, on a copy too), and
    `check_private.py`, the pre-commit guard
    against the owner's private data; the eval scripts and the guard
    read-only)

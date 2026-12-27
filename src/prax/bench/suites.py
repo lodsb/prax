@@ -17,6 +17,9 @@ schem- figures an earlier reading named a   designators and values named; the
 atics  resistor in (circuits)               readings side by side, for a person
 ====== ==================================== ====================================
 
+``bench.facts`` has the suites of what a model does with the library's text
+(reads, quote, again).
+
 The documents are drawn with a fixed seed, the same for every model, and
 never a personal one (``store.recorded_documents``, ``pictured_figures``);
 a set file names its own. Each suite counts the replies off the step's
@@ -34,12 +37,14 @@ import re
 import sqlite3
 import time
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 import yaml
 
 from prax import models, store
+from prax.bench import card
 
 log = logging.getLogger(__name__)
 
@@ -54,6 +59,21 @@ class Options:
     seed: int = 3
     sets: Path = Path("tests/eval")  # the set files (extract.yaml, questions-*.yaml)
     ask_sets: tuple[str, ...] = ("questions-relations.yaml",)
+    questions: int = 120  # of facts.yaml, for reads and quote (``bench.facts``)
+    again: int = 40  # of facts.yaml, those the first search misses
+    marker: str | None = None  # the model that marks answers; none of those measured
+
+
+@dataclass
+class Pending:
+    """An answer that waits for the marker, and where its mark goes."""
+
+    item: dict[str, Any]
+    key: str
+    question: str
+    expected: str
+    source: str
+    answer: str
 
 
 @dataclass
@@ -68,6 +88,8 @@ class Score:
     off_format: int = 0  # replies off the step's format
     items: list[dict[str, Any]] = field(default_factory=list)  # ids, never titles
     note: str = ""
+    # answers to mark once every model has answered; never written to a file
+    pending: list[Pending] = field(default_factory=list)
 
     @property
     def value(self) -> float:
@@ -82,7 +104,7 @@ class Skipped(Exception):
     """The suite cannot run here (its set is missing): the reason."""
 
 
-def _drawn(rows: list[Any], n: int, seed: int) -> list[Any]:
+def drawn(rows: list[Any], n: int, seed: int) -> list[Any]:
     rows = list(rows)
     random.Random(seed).shuffle(rows)
     return rows[:n]
@@ -103,7 +125,7 @@ def dates(con: sqlite3.Connection, spec: models.ModelSpec, o: Options) -> Score:
     s = Score("dates", spec.name, 0, "year right")
     m = {"answered": 0, "year right": 0, "month right": 0, "months compared": 0}
     t0 = time.monotonic()
-    for row in _drawn(store.recorded_documents(con), o.sample, o.seed):
+    for row in drawn(store.recorded_documents(con), o.sample, o.seed):
         text = _text(con, row["id"])
         if not text.strip():
             continue
@@ -155,7 +177,7 @@ def titles(con: sqlite3.Connection, spec: models.ModelSpec, o: Options) -> Score
     s = Score("titles", spec.name, 0, "title right")
     m = {"answered": 0, "title right": 0}
     t0 = time.monotonic()
-    for row in _drawn(store.recorded_documents(con), o.sample, o.seed + 1):
+    for row in drawn(store.recorded_documents(con), o.sample, o.seed + 1):
         gold = str(row["title"] or "")
         text = _text(con, row["id"])
         if not text.strip() or not reading.acceptable(gold, filename=None):
@@ -180,7 +202,7 @@ def titles(con: sqlite3.Connection, spec: models.ModelSpec, o: Options) -> Score
 # ------------------------------------------------------------- extract
 
 
-def _set(o: Options, name: str) -> Any:
+def set_file(o: Options, name: str) -> Any:
     path = o.sets / name
     if not path.is_file():
         raise Skipped(f"no {path}")
@@ -196,7 +218,7 @@ def extract(con: sqlite3.Connection, spec: models.ModelSpec, o: Options) -> Scor
     own earlier extraction there (2026-12-08: the 27B 69 against 51)."""
     from prax.graph import extraction
 
-    conf = _set(o, "extract.yaml")
+    conf = set_file(o, "extract.yaml")
     reference = str(conf.get("reference") or "")
     if not reference:
         raise Skipped("extract.yaml names no reference producer")
@@ -212,7 +234,7 @@ def extract(con: sqlite3.Connection, spec: models.ModelSpec, o: Options) -> Scor
             reference,
         )
     if not listed:
-        ids = _drawn(
+        ids = drawn(
             store.documents_read_by(con, reference),
             int(conf.get("sample") or 12),
             o.seed,
@@ -282,7 +304,7 @@ def ask(con: sqlite3.Connection, spec: models.ModelSpec, o: Options) -> Score:
 
     questions: list[dict[str, Any]] = []
     for name in o.ask_sets:
-        with_set = _set(o, name)
+        with_set = set_file(o, name)
         questions += list(with_set.get("questions") or [])
     if not questions:
         raise Skipped("the question sets hold no questions")
@@ -290,21 +312,23 @@ def ask(con: sqlite3.Connection, spec: models.ModelSpec, o: Options) -> Score:
     steps = asking.default_steps()
     s = Score("ask", spec.name, 0, "match", note=f"{steps} steps")
     m = {"sources": 0, "cited": 0, "match": 0, "failed": 0}
-    t0 = time.monotonic()
     for i, q in enumerate(questions):
         s.n += 1
         try:
-            result = asking.ask(con, q["q"], answerer=answerer, steps=steps)
+            result, seconds = card.patient(
+                spec,
+                partial(asking.ask, con, q["q"], answerer=answerer, steps=steps),
+            )
         except Exception as exc:  # noqa: BLE001 - one question's failure, counted
             m["failed"] += 1
             s.items.append({"q": i, "error": str(exc)[:200]})
             continue
+        s.seconds += seconds
         got = score_answer(q, result)
         for k, v in got.items():
             m[k] += v
         s.items.append({"q": i, **got})
     s.metrics = {k: float(v) for k, v in m.items()}
-    s.seconds = time.monotonic() - t0
     return s
 
 
@@ -367,7 +391,7 @@ def _figures(
     if count:
         m.update({"parts named": 0, "designators": 0, "values": 0})
     t0 = time.monotonic()
-    for doc_id, ref in _drawn(store.pictured_figures(con, about), n, o.seed):
+    for doc_id, ref in drawn(store.pictured_figures(con, about), n, o.seed):
         info = store.original_info(con, doc_id)
         found = store.figure_blob(ref)
         if found is None and info is not None and info["path"].exists():
@@ -400,7 +424,8 @@ def _figures(
     return s
 
 
-# the suites by name, and the step each measures a model for
+# the suites by name, and the step each measures a model for (with those of
+# ``bench.facts``: ``run.SUITES``)
 SUITES = {
     "dates": (dates, "dates"),
     "titles": (titles, "titles"),

@@ -17,12 +17,18 @@ import contextlib
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import TypeVar
 
 from prax import catalog, config, models
 from prax.host import process
 
+T = TypeVar("T")
+
 READY_WAIT_S = 600.0  # a role swapped in loads in seconds; Strata in about 75
 READY_STEP_S = 3.0
+# how long one question waits for a server that lost the card: a job of
+# another program on the host may take it in the middle of a run
+PATIENCE_S = 4 * 3600.0
 
 
 class CardError(RuntimeError):
@@ -39,6 +45,42 @@ def host_dir() -> Path:
 
 def ready(spec: models.ModelSpec) -> bool:
     return bool(models.ready(spec, fresh=0.0).get("ok"))
+
+
+def patient(
+    spec: models.ModelSpec, call: Callable[[], T], wait_s: float = PATIENCE_S
+) -> tuple[T, float]:
+    """What ``call`` returns, and the seconds its last try took. A server
+    that is not there is waited for, up to ``wait_s``, and asked again;
+    after that ``models.ServerNotReady`` is the caller's."""
+    deadline = time.monotonic() + wait_s
+    while True:
+        t0 = time.monotonic()
+        try:
+            return call(), time.monotonic() - t0
+        except models.ServerNotReady:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(READY_STEP_S)
+
+
+def _until_ready(spec: models.ModelSpec, role: str, where: Path, wait_s: float) -> None:
+    """Wait until the role's server answers. ``wait_s`` is for its loading;
+    while it waits for the card behind another program that clock stands
+    still, up to ``PATIENCE_S`` in all."""
+    began = seen = time.monotonic()
+    loading = 0.0
+    while not ready(spec):
+        now = time.monotonic()
+        state = ((process.status(where) or {}).get("roles") or {}).get(role) or {}
+        if not state.get("waits"):
+            loading += now - seen
+        seen = now
+        if loading >= wait_s:
+            raise CardError(f"{role} did not answer within {wait_s:.0f} s")
+        if now - began >= PATIENCE_S:
+            raise CardError(f"{role} did not get the card in {PATIENCE_S:.0f} s")
+        time.sleep(READY_STEP_S)
 
 
 @contextlib.contextmanager
@@ -87,11 +129,7 @@ def hold(
         raise CardError(f"prax up at {where} did not take the swap to {role}")
     say(f"{name}: the card held for {role}")
     try:
-        deadline = time.monotonic() + wait_s
-        while not ready(spec):
-            if time.monotonic() >= deadline:
-                raise CardError(f"{role} did not answer within {wait_s:.0f} s")
-            time.sleep(READY_STEP_S)
+        _until_ready(spec, role, where, wait_s)
         yield spec
     finally:
         process.unswap(where)

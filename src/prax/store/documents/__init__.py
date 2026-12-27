@@ -292,6 +292,7 @@ from .reads import (  # noqa: F401
     marked_documents,
     meta_index,
     newest_document,
+    open_documents,
     previous_capture,
     quality_page,
     read_chunks,

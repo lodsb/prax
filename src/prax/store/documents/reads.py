@@ -1472,6 +1472,21 @@ def quality_page(
 
 
 @_reading
+def open_documents(con: sqlite3.Connection, *, lang: str) -> list[int]:
+    """The open, live documents with a text in ``lang``, but no page: what a
+    question set is written from (``prax.bench.making``). Personal documents
+    are never in it, nor are the library's own pages."""
+    rows = con.execute(
+        "SELECT d.id FROM documents d WHERE d.text_hash IS NOT NULL"
+        f" AND json_extract(d.meta, '$.lang') = ? AND {live('d')}"
+        f" AND NOT {personal_sql('d')}"
+        " AND NOT EXISTS (SELECT 1 FROM pages p WHERE p.doc_id = d.id) ORDER BY d.id",
+        (lang,),
+    )
+    return [int(r[0]) for r in rows]
+
+
+@_reading
 def recorded_documents(con: sqlite3.Connection) -> list[dict[str, Any]]:
     """The open PDFs whose date came with their record (Zotero's, ``by:
     record``), with that date and their title: what a model reading the

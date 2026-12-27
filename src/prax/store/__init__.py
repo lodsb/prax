@@ -276,6 +276,7 @@ from .documents import (  # noqa: F401
     note_ocr_progress,
     note_open,
     note_recapture,
+    open_documents,
     original_file,
     original_info,
     page_counts,
