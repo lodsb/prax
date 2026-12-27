@@ -410,3 +410,32 @@ def test_role_threads_share_one_scan_of_proc(monkeypatch: pytest.MonkeyPatch) ->
     finally:
         child.kill()
         child.wait()
+
+
+def test_a_role_stopped_while_it_waits_for_another_does_not_start(
+    data_dir: Path, tmp_path: Path
+) -> None:
+    """A swap stopped marker while it waited for its OCR server; when its
+    patience ended it started all the same, down in the supervisor's books
+    and up on the card, and no later swap ended it (2026-12-26: its helpers
+    kept Strata off the card for an hour the next morning)."""
+    data_dir.mkdir(parents=True, exist_ok=True)
+    _, argv_a = child(tmp_path, "first", 60)
+    mark_b, argv_b = child(tmp_path, "second", 60)
+    first = up.Role("first", argv_a, on_demand=True)  # never up
+    second = up.Role("second", argv_b, after="first", patience=0.6)
+    said: list[str] = []
+    sup = up.Supervisor([first, second], data_dir=data_dir, say=said.append, tick=0.05)
+    thread = threading.Thread(target=sup.run, daemon=True)
+    thread.start()
+    try:
+        wait_for(lambda: any("second: waiting for first" in line for line in said))
+        sup._pause("second")
+        wait_for(lambda: sup.state["second"]["state"] == "paused")
+        time.sleep(0.8)  # past its patience
+        assert runs_of(mark_b) == 0 and sup.state["second"]["state"] == "paused"
+        sup._wake("second")  # and it starts when it is let
+        wait_for(lambda: runs_of(mark_b) >= 1)
+    finally:
+        up.stop(data_dir, wait=20)
+        thread.join(timeout=10)

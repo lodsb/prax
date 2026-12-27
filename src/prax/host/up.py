@@ -301,12 +301,13 @@ class Supervisor:
     # -- one role
 
     def _gate(self, role: Role) -> None:
-        """Wait for the role this one comes after, up to its patience."""
+        """Wait for the role this one comes after, up to its patience, or
+        until this one is told to stay down."""
         if not role.after:
             return
         deadline = time.monotonic() + role.patience
         said = False
-        while not self.stopping.is_set():
+        while not self.stopping.is_set() and role.name not in self.paused:
             with self.lock:
                 up = self.state.get(role.after, {}).get("state") == "up"
             if up:
@@ -529,6 +530,8 @@ class Supervisor:
             self._gate(role)
             if self.stopping.is_set():
                 break
+            if role.name in self.paused:
+                continue  # stopped while it waited: a swap, or a person
             role = self._current(role)
             proc = self._start(role)
             began = time.monotonic()
