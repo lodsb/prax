@@ -1032,11 +1032,17 @@ class Supervisor:
         that has not loaded yet holds little of it, so the card's free
         memory alone overstates the room (2026-12-05: after a boot Strata,
         23.5 GB, was let in beside the 27B while it loaded, and its lease
-        then waited behind the 27B's 14.9 GB for ever). A role half loaded
+        then waited behind the 27B's 14.9 GB for ever). So does one that is
+        about to start: not told to stay down, and not up. A holder woken by
+        a give-back was in neither state for a moment, and a swap asked for
+        then let the borrower in beside it (2026-12-27). A role half loaded
         is counted whole: a no costs a swap, a wrong yes a wedged card."""
         with self.lock:
             starting = {
-                n for n, s in self.state.items() if s["state"] == "starting"
+                n
+                for n, s in self.state.items()
+                if s["state"] == "starting"
+                or (s["state"] not in ("up", "stopped") and n not in self.paused)
             } - besides
         return sum(r.needs_vram_mb or 0 for r in self.roles if r.name in starting)
 

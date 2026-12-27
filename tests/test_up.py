@@ -661,6 +661,34 @@ def test_a_holder_still_loading_counts_against_the_room(
     assert sup._fits(roles[1])
 
 
+def test_a_holder_that_was_just_given_the_card_back_counts_too(
+    data_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A swap asked for in the moment after a give-back: the holder is
+    woken and has not started, so the card looks empty. The borrower was let
+    in "beside" it and waited behind it (2026-12-27: a bench's marker, ten
+    minutes)."""
+    data_dir.mkdir(parents=True, exist_ok=True)
+    roles = [
+        up.Role("q4", ["x"], group="card", needs_vram_mb=22500),
+        up.Role("strata", ["y"], group="card", needs_vram_mb=23500, on_demand=True),
+        up.Role("marker", ["z"], group="card", needs_vram_mb=20000, on_demand=True),
+    ]
+    sup = up.Supervisor(roles, data_dir=data_dir, say=lambda _line: None, tick=0.05)
+    monkeypatch.setattr(up.hostinfo, "vram_free_mb", lambda: 24000)
+    monkeypatch.setattr(up.hostinfo, "memory", lambda: {"ram_free_mb": 64000})
+    sup._swap("strata", "never")
+    sup.state["q4"]["state"] = "paused"
+    sup._unswap("card", "asked for")
+    sup._swap("marker", "never")
+    assert sup.groups["card"]["fits"] is False
+    assert "q4" in sup.paused and "marker" not in sup.paused
+    # one that is down for quiet, or by a person's word, takes nothing
+    sup._unswap("card", "asked for")
+    sup._quieted("q4")
+    assert sup._fits(roles[2])
+
+
 def test_swap_says_when_a_role_has_no_group(data_dir: Path, tmp_path: Path) -> None:
     data_dir.mkdir(parents=True, exist_ok=True)
     _mark, argv = child(tmp_path, "lonely", 60)
