@@ -439,7 +439,9 @@ reference `docs/ask.md`.
   `gpu` on the PATH, else `~/.local/bin/gpu`).
 - Python 3.11 or later, `pyproject.toml` with uv or pip, `pytest` for
   tests. The dev environment is a `.venv` in the repo root
-  (`docs/howto.md`).
+  (`docs/howto.md`). A change to the dependencies is a change of
+  `pyproject.toml` and `uv.lock` together (`uv lock`): CI tests a push
+  with the locked versions, and every Monday with the newest allowed.
 - Type hints everywhere; `ruff` clean and `mypy` clean (its default mode,
   `[tool.mypy]` in pyproject; strict mode is later, file by file).
 - Schema changes are numbered migrations in `src/prax/migrations/`

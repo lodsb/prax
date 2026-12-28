@@ -57,6 +57,42 @@ after upgrades:
 
     python -c "import importlib.metadata as m; print(m.version('mcp'))"
 
+### Exact versions
+
+`uv.lock` names the exact version and checksum of every package, for
+every extra, platform and Python version. CI tests a push with these
+versions. To install them, with [uv](https://docs.astral.sh/uv/):
+
+    uv sync --locked --extra serve --extra work
+
+`uv sync` makes `.venv` match the lock: it removes a package the lock does
+not name, such as `onnxruntime-directml` or `onnxruntime-gpu`. On a host
+that uses one of those, give pip the versions as constraints instead:
+
+    uv export --locked --no-emit-project --no-hashes --all-extras -o pins.txt
+    pip install -c pins.txt -e ".[work]"
+
+`pip install -e ".[serve,work]"` alone takes the newest versions that
+`pyproject.toml` allows. The packages prax cannot run without are held
+below their next major version there.
+
+Every Monday CI runs the same tests with the newest allowed versions
+(`schedule` in `.github/workflows/ci.yml`; "Run workflow" on GitHub's
+Actions page starts one by hand). A red Monday run means that a release
+broke prax. Hold the package below that release in `pyproject.toml`, or
+adapt prax to it.
+
+To move the lock on, and after any change to the dependencies in
+`pyproject.toml`:
+
+    uv lock --upgrade                     # everything
+    uv lock --upgrade-package fastapi     # one package
+    uv lock                               # only what pyproject.toml changed
+
+Commit `uv.lock` with the change. CI fails when the two disagree
+(`--locked`). `[tool.uv] exclude-newer` leaves out releases less than a
+week old. Upgrading the lock changes no installed environment.
+
 ## 2. Tests and lint
 
     python -m pytest
@@ -71,8 +107,8 @@ covers the pure helpers in `src/prax/ui/lib.js`. Without node those
 tests are skipped.
 
 `.github/workflows/ci.yml` runs on every push what a stranger's machine
-would run: the suite on Linux (3.12, 3.13) and Windows, `ruff`, and the
-README's quick start in a fresh venv. The quick start is
+would run, with the versions in `uv.lock`: the suite on Linux (3.12,
+3.13) and Windows, `ruff`, and the README's quick start in a fresh venv. The quick start is
 `scripts/smoke.sh`. It installs `prax[serve,work,dev]` into a throwaway
 venv, starts a door on an empty store, adds a note, searches for it,
 runs `prax status`, `show`, `models` and `doctor`, and stops the door.

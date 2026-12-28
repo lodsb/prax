@@ -2,15 +2,28 @@
 # and the README's quick start in a fresh venv (scripts/smoke.sh). No
 # model runs, no money, nothing fetched but the packages from PyPI (a
 # fresh store has no vectors, so a search never loads the embedder).
+#
+# A push is tested with the versions in uv.lock, so a red run is about the
+# push. Once a week, and by hand ("Run workflow"), the same tests run with
+# the newest versions pyproject.toml allows: a red one there says that a
+# dependency's release broke prax, which until 2026-12-28 a push had to
+# find out (pymupdf4llm 2.0, mypy 2.5, tokenizers 1.0).
 name: ci
 
 on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "23 4 * * 1"  # Mondays, UTC
+  workflow_dispatch:
+
+env:
+  LOCK_READER: uv==0.13.10  # reads uv.lock; pip installs
+  NEWEST: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '1' || '' }}
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -33,14 +46,25 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
           cache: pip
-          cache-dependency-path: pyproject.toml
+          cache-dependency-path: uv.lock
       - uses: actions/setup-node@v7
         with:
           node-version: "22"
-      - name: install
+      - name: install the locked versions
+        if: ${{ !env.NEWEST }}
+        run: |
+          python -m pip install --upgrade pip "$LOCK_READER"
+          python -m uv export --locked --quiet --no-emit-project --extra serve --extra work --extra dev -o locked.txt
+          python -m pip install --require-hashes -r locked.txt
+          python -m pip install --no-deps -e .
+        shell: bash
+      - name: install the newest versions
+        if: ${{ env.NEWEST }}
         run: |
           python -m pip install --upgrade pip
           python -m pip install -e ".[serve,work,dev]"
+          python -m pip list
+        shell: bash
       - name: ruff
         run: |
           ruff check .
@@ -71,6 +95,12 @@ jobs:
         with:
           python-version: "3.13"
           cache: pip
-          cache-dependency-path: pyproject.toml
+          cache-dependency-path: uv.lock
+      - name: the locked versions, for the quick start's pip
+        if: ${{ !env.NEWEST }}
+        run: |
+          python -m pip install "$LOCK_READER"
+          python -m uv export --locked --quiet --no-emit-project --no-hashes --all-extras -o "$RUNNER_TEMP/pins.txt"
+          echo "PRAX_SMOKE_CONSTRAINTS=$RUNNER_TEMP/pins.txt" >> "$GITHUB_ENV"
       - name: the README's quick start
         run: bash scripts/smoke.sh

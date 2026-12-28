@@ -19,6 +19,10 @@ models you choose.
     prax search feedback delay networks
     prax ask --answer why do FDNs colour the tail
 
+To get exactly the package versions prax is tested with, replace the
+first line with `uv sync --locked --extra serve --extra work`
+([uv](https://docs.astral.sh/uv/)) and activate `.venv`.
+
 An empty store works from the first command. A new document is
 archived as it arrives, and `prax work --watch`, run on the machine
 with the models, does the rest: its text, title, graph links and

@@ -10,7 +10,8 @@
 #     PRAX_SMOKE_PORT=8199 bash scripts/smoke.sh
 #
 # What it checks, in the README's order: pip install -e ".[serve,work,dev]"
-# into a new venv; `prax --version`; `prax serve` on an empty data
+# into a new venv (with a constraints file in PRAX_SMOKE_CONSTRAINTS, the
+# versions it names); `prax --version`; `prax serve` on an empty data
 # directory answers /health; `prax status`, `prax` alone; `prax add` of a
 # Markdown note is searchable at once (`prax search`: keywords, since a
 # fresh store has no vectors and the embedder is never loaded — nothing is
@@ -41,7 +42,9 @@ step "a fresh venv in $TMP"
 if [ -x "$TMP/venv/bin/python" ]; then VBIN="$TMP/venv/bin"; else VBIN="$TMP/venv/Scripts"; fi
 "$VBIN/python" -m pip install --quiet --upgrade pip
 step "pip install -e \".[serve,work,dev]\"   (the README's line)"
-"$VBIN/python" -m pip install --quiet -e "$(native "$HERE")[serve,work,dev]"
+PINS=()
+[ -z "${PRAX_SMOKE_CONSTRAINTS:-}" ] || PINS=(-c "$(native "$PRAX_SMOKE_CONSTRAINTS")")
+"$VBIN/python" -m pip install --quiet ${PINS[@]+"${PINS[@]}"} -e "$(native "$HERE")[serve,work,dev]"
 PRAX="$VBIN/prax"
 [ -x "$PRAX" ] || [ -x "$PRAX.exe" ] || fail "no prax command after the install"
 
