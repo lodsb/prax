@@ -64,6 +64,39 @@ def test_a_scanned_pdf_is_read_in_windows(monkeypatch: pytest.MonkeyPatch) -> No
     assert pages[4] == "the words the recognizer found on page 4"
 
 
+def test_blank_pages_do_not_hold_the_window(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A page the recognizer finds nothing on still has no text, so the next
+    pass took it for one to read. An EPUB of 379 page images whose first 60
+    such pages were blank was read 50,064 times in a month, the same window
+    each time (2026-11-27 to 12-28). A pass now goes on past them until it
+    has found text on as many pages as it may, or has read every page."""
+    from prax.parsers import pdf
+
+    monkeypatch.setenv("PRAX_OCR_MAX_PAGES", "2")
+    monkeypatch.setattr(pdf, "_ocr_language", lambda: "arabic")
+    monkeypatch.setattr(pdf, "_ocr_engine", lambda: object())
+    read: list[int] = []
+
+    def page(p: Any, engine: Any, *, right_to_left: bool) -> str:
+        read.append(p.number + 1)
+        blank = p.number + 1 in (1, 2, 3, 5)
+        return "" if blank else f"the words the recognizer found on page {p.number + 1}"
+
+    monkeypatch.setattr(pdf, "_ocr_page", page)
+    ocr = parsers.by_name("pymupdf4llm-ocr")
+    data = _pdf([""] * 8)
+    first = ocr(data)
+    assert isinstance(first, parsers.Partial)
+    assert read == [1, 2, 3, 4, 5, 6] and first.pages_left == 2
+    last = ocr(data, previous=str(first))
+    assert not isinstance(last, parsers.Partial)
+    pages = parsers.pages_by_mark(last)
+    assert [n for n, text in pages.items() if text] == [4, 6, 7, 8]
+    # a scan of blank pages alone ends in one pass
+    monkeypatch.setattr(pdf, "_ocr_page", lambda p, engine, *, right_to_left: "")
+    assert not isinstance(ocr(data), parsers.Partial)
+
+
 def test_a_window_through_the_door_asks_for_the_next(client: TestClient) -> None:
     """A worker's window comes back with the pages still to go; the door
     keeps the text, says how far it is, and hands the document out again

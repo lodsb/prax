@@ -142,3 +142,22 @@ def join_pages(pages: list[str]) -> str:
 def empty_pages(pages: list[str]) -> list[int]:
     """The indexes of the pages with no text worth the name."""
     return [i for i, t in enumerate(pages) if len(t.strip()) < EMPTY_PAGE]
+
+
+def read_window(
+    pages: list[str], budget: int, read: Callable[[list[int]], None]
+) -> int:
+    """The next window of a long scan: ``read`` fills the pages it is given
+    (by index, in place), and how many pages without text still wait comes
+    back. A page may be blank, and a blank one looks like one never read, so
+    ``budget`` counts the pages text was found on: a pass that stopped after
+    ``budget`` blank pages would be asked for again with the same ones, for
+    ever. This way each pass adds text or is the last."""
+    empty = empty_pages(pages)
+    at = found = 0
+    while at < len(empty) and found < budget:
+        window = empty[at : at + budget - found]
+        read(window)
+        at += len(window)
+        found += len(window) - len(empty_pages([pages[i] for i in window]))
+    return len(empty) - at

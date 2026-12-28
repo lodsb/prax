@@ -19,9 +19,9 @@ from prax.text import markup
 from .base import (
     ExtractionError,
     Partial,
-    empty_pages,
     join_pages,
     pages_by_mark,
+    read_window,
 )
 
 # ---------------------------------------------------------------- backends
@@ -348,9 +348,9 @@ def _ocr_model_version(lang: str) -> str:
 def _pymupdf4llm_ocr(data: bytes, *, previous: str | None = None) -> str:
     """Markdown with RapidOCR on pages that have no text layer.
 
-    OCR costs seconds per page on a CPU, so a pass reads at most
+    OCR costs seconds per page on a CPU, so a pass finds text on at most
     ``parse.ocr_max_pages`` (60) pages without a text layer: a longer scan
-    is read in windows (stage Y). The pages with text come from
+    is read in windows (stage Y, ``read_window``). The pages with text come from
     ``previous`` (the current text, the pages read before included) or,
     the first time, from pymupdf4llm without OCR; the next window of the
     empty ones is read; the text comes back as a ``Partial`` while pages
@@ -366,9 +366,8 @@ def _pymupdf4llm_ocr(data: bytes, *, previous: str | None = None) -> str:
         if not held:
             held = pages_by_mark(pymupdf4llm.to_markdown(doc, page_separators=True))
         pages = [held.get(n, "") for n in range(1, count + 1)]
-        empty = empty_pages(pages)
-        window = empty[:budget]
-        if window:
+
+        def read(window: list[int]) -> None:
             engine = _ocr_engine()
             lang = _ocr_language()
             if lang in _OWN_OCR_SCRIPTS:
@@ -376,16 +375,17 @@ def _pymupdf4llm_ocr(data: bytes, *, previous: str | None = None) -> str:
                     pages[i] = _ocr_page(
                         doc[i], engine, right_to_left=lang in _RIGHT_TO_LEFT
                     )
-            else:
-                read = pages_by_mark(
-                    pymupdf4llm.to_markdown(
-                        doc, pages=window, use_ocr=True, page_separators=True
-                    )
+                return
+            got = pages_by_mark(
+                pymupdf4llm.to_markdown(
+                    doc, pages=window, use_ocr=True, page_separators=True
                 )
-                for i in window:
-                    pages[i] = read.get(i + 1, pages[i])
+            )
+            for i in window:
+                pages[i] = got.get(i + 1, pages[i])
+
+        left = read_window(pages, budget, read)
     text = join_pages(pages)
-    left = len(empty) - len(window)
     return Partial(text, pages_left=left, pages=count) if left else text
 
 

@@ -250,10 +250,12 @@ def test_a_long_document_goes_to_marker_a_window_of_pages_at_a_time(
 def test_a_server_that_fails_is_an_extraction_error(
     data_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    error = ["no layout model"]
+
     class Failing(FakeMarker):
         def do_POST(self) -> None:
             self.rfile.read(int(self.headers.get("content-length", 0)))
-            out = json.dumps({"success": False, "error": "no layout model"}).encode()
+            out = json.dumps({"success": False, "error": error[0]}).encode()
             self.send_response(200)
             self.send_header("content-type", "application/json")
             self.end_headers()
@@ -266,6 +268,10 @@ def test_a_server_that_fails_is_an_extraction_error(
     )
     try:
         with pytest.raises(parsers.ExtractionError, match="no layout model"):
+            parsers.by_name("marker")(AMBRITS_PDF.read_bytes())
+        # its companion is down: the server is at fault and the request waits
+        error[0] = "SURYA_INFERENCE_URL=http://x/v1 is not reachable at /health."
+        with pytest.raises(parsers.NotYet, match="ocr-server"):
             parsers.by_name("marker")(AMBRITS_PDF.read_bytes())
     finally:
         server.shutdown()

@@ -114,6 +114,11 @@ def _marker_pages(text: str, count: int) -> str:
     return out
 
 
+# what marker says when its companion (``ocr-server``) is gone and it is not:
+# five papers were recorded as failed for it on 2026-12-27
+_OCR_DOWN = "is not reachable at /health"
+
+
 def _marker(data: bytes) -> str:
     """The PDF through marker's server (``marker`` in ``run:``): the
     mathematics as LaTeX — ``$$…$$`` on its own line for a display
@@ -179,6 +184,11 @@ def _marker(data: bytes) -> str:
             raise ExtractionError(f"marker's server answered {r.status_code}")
         body = r.json()
         if not body.get("success"):
+            if _OCR_DOWN in str(body.get("error", "")):
+                raise NotYet(
+                    "marker answers, but the server it reads through does not"
+                    " (prax up --start ocr-server); the request waits"
+                )
             raise ExtractionError(f"marker failed: {str(body.get('error', ''))[:200]}")
         parts.append(str(body.get("output") or ""))
         images.update(body.get("images") or {})

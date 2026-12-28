@@ -17,9 +17,9 @@ from .base import (
     EMPTY_PAGE,
     ExtractionError,
     Partial,
-    empty_pages,
     join_pages,
     pages_by_mark,
+    read_window,
 )
 from .pdf import _RIGHT_TO_LEFT, _ocr_engine, _ocr_language, _ocr_rows
 
@@ -104,14 +104,13 @@ def _djvu(data: bytes, *, previous: str | None = None) -> str:
             held.get(n, "") if len(held.get(n, "").strip()) >= EMPTY_PAGE else text
             for n, text in enumerate(pages, 1)
         ]
-        empty = empty_pages(pages)
         budget = config.whole("parse.ocr_max_pages", "PRAX_OCR_MAX_PAGES", 60)
-        window = empty[:budget]
-        if window and djvu_tool("ddjvu") is not None:
-            pages = _djvu_ocr(src, pages, window)
-            left = len(empty) - len(window)
-        else:
-            left = 0  # nothing to read, or nothing to read it with
+
+        def read(window: list[int]) -> None:
+            pages[:] = _djvu_ocr(src, pages, window)
+
+        # without ddjvu there is nothing to read the pages with
+        left = 0 if djvu_tool("ddjvu") is None else read_window(pages, budget, read)
     text = join_pages(pages)
     return Partial(text, pages_left=left, pages=len(pages)) if left else text
 
