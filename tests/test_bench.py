@@ -16,7 +16,7 @@ import yaml
 
 from prax import models, store
 from prax.answering import ask
-from prax.bench import card, facts, making, run, stats, suites
+from prax.bench import aside, card, facts, making, run, stats, suites
 from prax.bench.suites import Options, Score
 
 HOST = """\
@@ -710,6 +710,7 @@ def test_a_set_is_written_by_one_model_and_sifted_by_another(
     got = making.write(con, "now", "new", 3)
     assert [x["doc"] for x in got] == [ids[1]] and len(seen) == 3
     assert not any("Turbine 0" in u for u in seen)  # never a personal one
+    assert making.write(con, "now", "new", 3, without=[ids[1]]) == []
     with pytest.raises(ValueError, match="its own questions"):
         making.write(con, "now", "now", 3)
     path = tmp_path / "sets" / "facts.yaml"
@@ -735,3 +736,78 @@ def test_the_public_set_brings_its_own_store(
     assert store.get_document(con, got[0]["doc"]) is not None
     with pytest.raises(ValueError, match="empty"):
         making.graphrag(con, tmp_path, "medical")
+
+
+def test_questions_kept_aside_are_opened_only_to_confirm(
+    con: sqlite3.Connection, host: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ids = _dated(con, 10)
+    sets = tmp_path / "sets"
+    sets.mkdir()
+    _replies(monkeypatch, {"new": lambda s, u: "2015 | Workshop 2015"})
+
+    def docs(**more: Any) -> tuple[set[int], dict[str, Any]]:
+        o = Options(sets=sets, **more)
+        got = run.bench(["new"], suites=["dates"], against="none", options=o)
+        return {i["doc"] for i in got["scores"][0].items}, got
+
+    before, _ = docs(sample=4)
+    where = aside.make(con, sets, documents=3, extracted=5, seen=4)
+    kept = set(aside.listed(where, "dates"))
+    assert len(kept) == 3 and not kept & before
+    # an ordinary run asks the same documents as before, and never those
+    assert docs(sample=4)[0] == before
+    everything, plain = docs(sample=10)
+    assert everything == set(ids) - kept and not aside.uses(where)
+    # nor does it take the folder by its name
+    with pytest.raises(ValueError, match="kept aside to confirm a choice, used 0"):
+        run.bench(["new"], suites=["dates"], options=Options(sets=where))
+    asked, one = docs(sample=1, confirm="new for the dates step")
+    assert asked == kept
+    assert "On questions kept aside, use 1: new for the dates step" in run.report(one)
+    assert [(u["why"], u["models"], u["suites"]) for u in aside.uses(where)] == [
+        ("new for the dates step", ["new"], ["dates"])
+    ]
+    assert docs(confirm="again")[1]["used"] == 2
+    # the two kinds of run are not read as one
+    files = [run.save(r, "", tmp_path / n).with_suffix(".json")
+             for r, n in ((plain, "a"), (one, "b"))]  # fmt: skip
+    with pytest.raises(ValueError, match="kept aside"):
+        run.compare_kept(files)
+    with pytest.raises(ValueError, match="already"):
+        aside.make(con, sets, documents=3, extracted=5, seen=4)
+
+
+def test_a_confirmation_needs_the_folder(host: Path, tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="make_facts.py aside"):
+        run.bench(["new"], options=Options(sets=tmp_path, confirm="why"))
+
+
+def test_extraction_s_documents_kept_aside_are_not_drawn(
+    con: sqlite3.Connection, host: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from prax.graph import extraction
+
+    ids = []
+    for i in range(6):
+        text = f"Anna Lind wrote about tape loops, part {i}.\n"
+        d = store.register(con, text.encode(), mime="text/plain", title=f"T{i}")
+        store.index_text(con, d["doc_id"], text)
+        edge = store.Edge(f"T{i}", "paper", "uses", "tape loop", "method")
+        store.link(con, edge, source_doc=d["doc_id"], producer="claude-sonnet-5")
+        ids.append(d["doc_id"])
+    (tmp_path / "extract.yaml").write_text("{reference: claude-sonnet, sample: 6}")
+    where = aside.make(con, tmp_path, documents=1, extracted=2, seen=2)
+    kept = set(aside.listed(where, "extract"))
+    nothing = SimpleNamespace(triples=[])
+    monkeypatch.setattr(
+        extraction, "for_spec", lambda spec: SimpleNamespace(extract=lambda d: nothing)
+    )
+    spec = models.spec("new")
+    assert spec is not None
+
+    def asked(o: Options) -> set[int]:
+        return {i["doc"] for i in suites.extract(con, spec, o).items}
+
+    assert len(kept) == 2 and asked(Options(sets=tmp_path)) == set(ids) - kept
+    assert asked(aside.opened(Options(sets=tmp_path, confirm="x"))) == kept

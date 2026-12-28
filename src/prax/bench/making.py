@@ -15,7 +15,7 @@ import random
 import re
 import sqlite3
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from pathlib import Path
 from typing import Any
 
@@ -92,15 +92,17 @@ def write(
     *,
     lang: str = "en",
     seed: int = 3,
+    without: Collection[int] = (),
     allow_paid: bool = False,
     say: Callable[[str], None] = print,
 ) -> list[dict[str, Any]]:
     """Up to ``n`` questions of as many open documents in ``lang``, a third
-    of them how or why. Half as many again are written, since the sifter
-    drops some."""
+    of them how or why; none of the documents ``without``, which another
+    set asks about. Half as many again are written, since the sifter drops
+    some."""
     if writer == sifter:
         raise ValueError("a model does not sift its own questions: name another")
-    drawn = store.open_documents(con, lang=lang)
+    drawn = [d for d in store.open_documents(con, lang=lang) if d not in set(without)]
     random.Random(seed).shuffle(drawn)
     made: list[dict[str, Any]] = []
     dropped: Counter[str] = Counter()

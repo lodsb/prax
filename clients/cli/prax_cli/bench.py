@@ -25,6 +25,7 @@ def bench(a: Any) -> int:
     if a.again:
         o.again = a.again
     o.marker = a.marker
+    o.confirm = a.confirm or ""
     if a.repeat:
         o.repeat = a.repeat
     if a.ask_set:

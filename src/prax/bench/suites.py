@@ -26,7 +26,8 @@ a set file names its own. Each suite counts the replies off the step's
 format apart from wrong answers, since a format miss is mended by a grammar
 or a prompt and a wrong answer is not. A suite whose set is missing is
 skipped and says so (the sets of the owner's library are not in the
-repository).
+repository). ``bench.aside`` keeps documents and questions to confirm a
+choice with.
 """
 
 from __future__ import annotations
@@ -43,7 +44,7 @@ from typing import Any
 import yaml
 
 from prax import models, store
-from prax.bench import card
+from prax.bench import aside, card
 
 log = logging.getLogger(__name__)
 
@@ -62,6 +63,7 @@ class Options:
     again: int = 40  # of facts.yaml, those the first search misses
     marker: str | None = None  # the model that marks answers; none of those measured
     repeat: int = 1  # how often each model runs each suite (``stats``)
+    confirm: str = ""  # what the questions kept aside are used for (``aside``)
 
 
 @dataclass
@@ -111,6 +113,23 @@ def drawn(rows: list[Any], n: int, seed: int) -> list[Any]:
     return rows[:n]
 
 
+def _recorded(
+    con: sqlite3.Connection, o: Options, suite: str, seed: int
+) -> list[dict[str, Any]]:
+    """The documents ``dates`` and ``titles`` ask: ``sample`` of them, none
+    that is kept aside; to confirm a choice, all of those."""
+    rows = store.recorded_documents(con)
+    if o.confirm:
+        kept = set(aside.listed(o.sets, suite))
+        if not kept:
+            raise Skipped(f"{o.sets} lists no documents for {suite}")
+        return [r for r in rows if r["id"] in kept]
+    # left out after the draw, so that the others stay the same documents
+    away = aside.left_out(o.sets, suite)
+    order = drawn(rows, len(rows), seed)
+    return [r for r in order if r["id"] not in away][: o.sample]
+
+
 def _text(con: sqlite3.Connection, doc_id: int) -> str:
     doc = store.get_document(con, doc_id, max_chars=TEXT_CHARS)
     return str(doc["text"] or "") if doc else ""
@@ -125,7 +144,7 @@ def dates(con: sqlite3.Connection, spec: models.ModelSpec, o: Options) -> Score:
     runtime = models.runtime(spec)
     s = Score("dates", spec.name, 0, "year right")
     m = {"answered": 0, "year right": 0, "month right": 0, "months compared": 0}
-    for row in drawn(store.recorded_documents(con), o.sample, o.seed):
+    for row in _recorded(con, o, "dates", o.seed):
         text = _text(con, row["id"])
         if not text.strip():
             continue
@@ -178,7 +197,7 @@ def titles(con: sqlite3.Connection, spec: models.ModelSpec, o: Options) -> Score
     runtime = models.runtime(spec)
     s = Score("titles", spec.name, 0, "title right")
     m = {"answered": 0, "title right": 0}
-    for row in drawn(store.recorded_documents(con), o.sample, o.seed + 1):
+    for row in _recorded(con, o, "titles", o.seed + 1):
         gold = str(row["title"] or "")
         text = _text(con, row["id"])
         if not text.strip() or not reading.acceptable(gold, filename=None):
@@ -237,11 +256,10 @@ def extract(con: sqlite3.Connection, spec: models.ModelSpec, o: Options) -> Scor
             reference,
         )
     if not listed:
-        ids = drawn(
-            store.documents_read_by(con, reference),
-            int(conf.get("sample") or 12),
-            o.seed,
-        )
+        read = store.documents_read_by(con, reference)
+        away = aside.left_out(o.sets, "extract")
+        order = drawn(read, len(read), o.seed)
+        ids = [i for i in order if i not in away][: int(conf.get("sample") or 12)]
     if not ids:
         raise Skipped(f"no open document has live edges of {reference}")
     ext = extraction.for_spec(spec)

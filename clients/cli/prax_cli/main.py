@@ -523,6 +523,12 @@ def build_parser() -> argparse.ArgumentParser:
         " --against NAME, or the step's model now",
     )
     s.add_argument("--repeat", type=int, help="run each suite this often (1)")
+    s.add_argument(
+        "--confirm",
+        metavar="WHY",
+        help="ask the questions kept aside (the folder aside/ in --sets), to"
+        " confirm a choice made on the others; each use is written down",
+    )
     s.add_argument("--seed", type=int, default=3)
     s.add_argument(
         "--sets",

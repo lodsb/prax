@@ -2067,6 +2067,27 @@ library knows it by. Documents `extract.yaml` lists are taken only where
 they are open, live and read by the reference reader. The sets of the extract and ask suites are read from `--sets`
 (`tests/eval`); a suite whose set is missing is skipped and says so.
 
+**Questions kept aside** (`prax.bench.aside`). A model, a prompt or a
+number of steps chosen on a set scores too well on that set afterwards.
+The folder `aside/` in the folder of the sets holds documents and
+questions no choice was made on:
+
+    ... python scripts/make_facts.py aside tests/eval
+    ... python scripts/make_facts.py library tests/eval/aside/facts.yaml \
+            --without tests/eval/facts.yaml --writer server-a --sifter server-b
+    ... prax bench server-new --suite dates --confirm "server-new for dates"
+
+The first command draws the documents: 400 each for `dates` and
+`titles`, 120 for `extract`, after the 120 the seed draws first
+(`--seen`). An ordinary run asks the same documents as before and leaves
+these out. `--confirm WHY` asks them instead: all listed documents, every
+`questions-*.yaml` in the folder, and of its `facts.yaml` as many as
+`--questions` and `--again` say. Each use is a line in
+`aside/uses.jsonl`, and the report gives its number. Decide on the ordinary
+sets first and confirm once: a set that is looked at after every
+change is no longer aside. The bench refuses the folder without
+`--confirm`, and `--compare` does not mix the two kinds of run.
+
 **How sure a result is** (`prax.bench.stats`). Each score has its 95%
 range. Two models are compared on the items both were asked, and the
 verdict says what the items allow:

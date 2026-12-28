@@ -19,7 +19,8 @@ then each comparison, and what the answers that were not right came to. It
 is printed and kept with the per-item results in ``bench/`` beside that
 prax.yaml (``<stamp>.md`` and ``<stamp>.json``): document ids and scores,
 never a title. ``--compare FILE...`` reads kept runs as one: parts of a
-comparison run apart, or the same questions asked again.
+comparison run apart, or the same questions asked again. ``--confirm WHY``
+asks the questions kept aside instead (``prax.bench.aside``).
 """
 
 from __future__ import annotations
@@ -33,7 +34,7 @@ from pathlib import Path
 from typing import Any
 
 from prax import config, models, store
-from prax.bench import card, facts, stats
+from prax.bench import aside, card, facts, stats
 from prax.bench import suites as steps
 from prax.bench.suites import Options, Pending, Score, Skipped
 
@@ -76,7 +77,7 @@ def bench(
     say: Callable[[str], None] = print,
 ) -> dict[str, Any]:
     """Run the plan; the results by suite and model, and what was skipped."""
-    o = options or Options()
+    o = aside.opened(options or Options())
     suites = suites or list(SUITES)
     unknown = [s for s in suites if s not in SUITES]
     if unknown:
@@ -91,6 +92,10 @@ def bench(
         _marker_stands_apart(o.marker, list(planned))
     con = store.connect()
     store.init_db(con)
+    used = 0
+    if o.confirm:
+        used = aside.write_down(o, list(planned), suites)
+        say(f"questions kept aside, use {used}: {o.confirm}")
     # no suite shows a model a personal document, whatever its search finds
     held = store.VIEWER.set(store.Viewer("bench"))
     try:
@@ -105,6 +110,7 @@ def bench(
         "against": against,
         "baselines": baselines(suites, against),
         "options": {**asdict(o), "sets": str(o.sets)},
+        "used": used,
         "scores": scores,
         "skipped": skipped,
         "unmarked": unmarked,
@@ -222,6 +228,8 @@ def compare_kept(paths: list[Path], against: str = "current") -> dict[str, Any]:
     seeds = {one["options"]["seed"] for one in kept}
     if len(seeds) > 1:
         raise ValueError(f"these runs drew with different seeds: {sorted(seeds)}")
+    if len({bool(one["options"].get("confirm")) for one in kept}) > 1:
+        raise ValueError("some of these runs asked the questions kept aside: apart")
     suites = [n for n in SUITES if any(s.suite == n for s in scores)]
     return {
         "at": store.now(),
@@ -230,6 +238,7 @@ def compare_kept(paths: list[Path], against: str = "current") -> dict[str, Any]:
         "against": against,
         "baselines": baselines(suites, against),
         "options": kept[0]["options"],
+        "used": max(one.get("used", 0) for one in kept),
         "scores": scores,
         "skipped": {},
         "from": [p.name for p in paths],
@@ -261,6 +270,11 @@ def report(result: dict[str, Any]) -> str:
             f" seed {o['seed']}, store {result['store']}"
         ),
         "",
+        *(
+            [f"On questions kept aside, use {result['used']}: {o['confirm']}", ""]
+            if o.get("confirm")
+            else []
+        ),
         "| suite | " + " | ".join(names) + " |",
         "|---|" + "---|" * len(names),
     ]
