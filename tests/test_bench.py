@@ -45,6 +45,9 @@ def host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("PRAX_CONFIG", str(where / "prax.yaml"))
     monkeypatch.setenv("PRAX_EMBED", "hash")  # nothing is downloaded in a test
     monkeypatch.setattr(card, "ready", lambda spec: True)
+    # the sets' folder is a relative one: this host's own lists documents kept
+    # aside by number, and a test's document 1 was one of them (2026-12-28)
+    monkeypatch.chdir(tmp_path)
     return where
 
 
