@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -502,6 +503,52 @@ def test_a_server_that_lost_the_card_is_asked_again(
 
 def _raise(exc: Exception) -> str:
     raise exc
+
+
+@pytest.mark.parametrize("suite", ["dates", "titles", "extract"])
+def test_a_suite_waits_for_a_server_that_is_shutting_down(
+    con: sqlite3.Connection,
+    host: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    suite: str,
+) -> None:
+    """A bench right after another meets the server the first gave back: it
+    still answers for a second, then says 503 (2026-12-28)."""
+    from prax.graph import extraction
+
+    monkeypatch.setattr(card, "READY_STEP_S", 0.0)
+    ids = _dated(con, 2)
+    down = [models.ServerNotReady("server is shutting down")]
+
+    def reply(system: str, user: str) -> str:
+        if down:
+            raise down.pop()
+        if suite == "dates":
+            return "2015 | Proceedings of the Workshop 2015"
+        return SECRET_TITLE
+
+    _replies(monkeypatch, {"now": reply})
+
+    class Reader:
+        def extract(self, doc: Any) -> Any:
+            reply("", "")
+            return SimpleNamespace(triples=[])
+
+    monkeypatch.setattr(extraction, "for_spec", lambda spec: Reader())
+    listed = {"reference": "claude-sonnet", "documents": ids}
+    (tmp_path / "extract.yaml").write_text(yaml.safe_dump(listed))
+    for d in ids:
+        store.link(
+            con,
+            store.Edge(f"T{d}", "paper", "uses", "tape loop", "method"),
+            source_doc=d,
+            producer="claude-sonnet-5",
+        )
+    spec = models.spec("now")
+    assert spec is not None
+    got = getattr(suites, suite)(con, spec, Options(sample=10, sets=tmp_path))
+    assert (got.n, down) == (2, [])
 
 
 # ------------------------------------------------------- making such a set

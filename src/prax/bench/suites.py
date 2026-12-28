@@ -35,7 +35,6 @@ import logging
 import random
 import re
 import sqlite3
-import time
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
@@ -124,13 +123,15 @@ def dates(con: sqlite3.Connection, spec: models.ModelSpec, o: Options) -> Score:
     runtime = models.runtime(spec)
     s = Score("dates", spec.name, 0, "year right")
     m = {"answered": 0, "year right": 0, "month right": 0, "months compared": 0}
-    t0 = time.monotonic()
     for row in drawn(store.recorded_documents(con), o.sample, o.seed):
         text = _text(con, row["id"])
         if not text.strip():
             continue
         s.n += 1
-        raw, _usage = reading.ask_date(runtime, text, row["title"] or "")
+        (raw, _usage), seconds = card.patient(
+            spec, partial(reading.ask_date, runtime, text, row["title"] or "")
+        )
+        s.seconds += seconds
         got = reading.checked(raw, text)
         gold = str(row["published"] or "")
         if reading.off_format(raw):
@@ -146,7 +147,6 @@ def dates(con: sqlite3.Connection, spec: models.ModelSpec, o: Options) -> Score:
                     m["month right"] += got.date[:7] == gold[:7]
         s.items.append(item)
     s.metrics = {k: float(v) for k, v in m.items()}
-    s.seconds = time.monotonic() - t0
     return s
 
 
@@ -176,16 +176,18 @@ def titles(con: sqlite3.Connection, spec: models.ModelSpec, o: Options) -> Score
     runtime = models.runtime(spec)
     s = Score("titles", spec.name, 0, "title right")
     m = {"answered": 0, "title right": 0}
-    t0 = time.monotonic()
     for row in drawn(store.recorded_documents(con), o.sample, o.seed + 1):
         gold = str(row["title"] or "")
         text = _text(con, row["id"])
         if not text.strip() or not reading.acceptable(gold, filename=None):
             continue
         s.n += 1
-        guess = reading.guess_title(
-            runtime, text, filename=None, heading=reading.first_heading(text)
+        heading = reading.first_heading(text)
+        guess, seconds = card.patient(
+            spec,
+            partial(reading.guess_title, runtime, text, filename=None, heading=heading),
         )
+        s.seconds += seconds
         item: dict[str, Any] = {"doc": row["id"]}
         if guess is None:
             s.off_format += 1  # nothing usable came back
@@ -195,7 +197,6 @@ def titles(con: sqlite3.Connection, spec: models.ModelSpec, o: Options) -> Score
             m["title right"] += item["right"]
         s.items.append(item)
     s.metrics = {k: float(v) for k, v in m.items()}
-    s.seconds = time.monotonic() - t0
     return s
 
 
@@ -245,11 +246,11 @@ def extract(con: sqlite3.Connection, spec: models.ModelSpec, o: Options) -> Scor
     s = Score("extract", spec.name, 0, "in common", of="reference", note=reference)
     m = {"triples": 0, "valid": 0, "reference": 0, "in common": 0}
     misses = dict(models.FORMAT)
-    t0 = time.monotonic()
     for doc_id in ids:
         doc = extraction.build_input(con, doc_id)
         onto = doc.ontology()
-        result = ext.extract(doc)
+        result, seconds = card.patient(spec, partial(ext.extract, doc))
+        s.seconds += seconds
         s.n += 1
         valid = 0
         for t in result.triples:
@@ -272,7 +273,6 @@ def extract(con: sqlite3.Connection, spec: models.ModelSpec, o: Options) -> Scor
     # a server that ignores the grammar counts its misses (models.FORMAT)
     s.off_format = models.FORMAT["missed"] - misses["missed"]
     s.metrics = {k: float(v) for k, v in m.items()}
-    s.seconds = time.monotonic() - t0
     return s
 
 
@@ -390,7 +390,6 @@ def _figures(
     m = {"answered": 0, "characters": 0}
     if count:
         m.update({"parts named": 0, "designators": 0, "values": 0})
-    t0 = time.monotonic()
     for doc_id, ref in drawn(store.pictured_figures(con, about), n, o.seed):
         info = store.original_info(con, doc_id)
         found = store.figure_blob(ref)
@@ -401,13 +400,17 @@ def _figures(
         s.n += 1
         item: dict[str, Any] = {"doc": doc_id, "figure": ref}
         try:
-            text, _who = seeing.read(
-                found[0], seeing.PROMPT, spec=spec, max_tokens=3000
+            (text, _who), seconds = card.patient(
+                spec,
+                partial(
+                    seeing.read, found[0], seeing.PROMPT, spec=spec, max_tokens=3000
+                ),
             )
         except Exception as exc:  # noqa: BLE001 - one figure's failure, counted
             item["error"] = str(exc)[:200]
             s.off_format += 1
         else:
+            s.seconds += seconds
             m["answered"] += bool(text.strip())
             m["characters"] += len(text)
             item["reading"] = text
@@ -420,7 +423,6 @@ def _figures(
                 m["parts named"] += len(designators) + len(values)
         s.items.append(item)
     s.metrics = {k: float(v) for k, v in m.items()}
-    s.seconds = time.monotonic() - t0
     return s
 
 
