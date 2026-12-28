@@ -12,12 +12,14 @@ store is no place for a measurement to write; the bench refuses the
 supervisor's own data directory. The models and their roles are those of
 the prax.yaml in force (``PRAX_CONFIG``, the live one by default).
 
-The report is one table, a row a suite and a column a model, with the
-model the step uses now first and a verdict beside each other model:
-``better`` or ``worse`` by more than ``CLOSE`` of the items (at least two),
-else ``close``. It is printed and kept with the per-item results in
-``bench/`` beside that prax.yaml (``<stamp>.md`` and ``<stamp>.json``):
-document ids and scores, never a title.
+The report is one table, a row a suite and a column a model, the model the
+step uses now first, each score with its 95% range and each other model with
+a verdict (``better``, ``worse``, ``same`` or ``open``: ``prax.bench.stats``);
+then each comparison, and what the answers that were not right came to. It
+is printed and kept with the per-item results in ``bench/`` beside that
+prax.yaml (``<stamp>.md`` and ``<stamp>.json``): document ids and scores,
+never a title. ``--compare FILE...`` reads kept runs as one: parts of a
+comparison run apart, or the same questions asked again.
 """
 
 from __future__ import annotations
@@ -26,31 +28,16 @@ import json
 import sqlite3
 import time
 from collections.abc import Callable
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any
 
 from prax import config, models, store
-from prax.bench import card, facts
+from prax.bench import card, facts, stats
 from prax.bench import suites as steps
 from prax.bench.suites import Options, Pending, Score, Skipped
 
 SUITES = {**steps.SUITES, **facts.SUITES}
-
-CLOSE = 0.05  # a difference of fewer items than this share is noise
-
-
-def verdict(current: Score | None, other: Score) -> str:
-    """How ``other`` compares with the step's model on the suite's score."""
-    if current is None or current.n == 0 or other.n == 0:
-        return ""
-    margin = max(2.0, CLOSE * max(current.out_of, other.out_of))
-    diff = other.value - current.value
-    if diff > margin:
-        return "better"
-    if diff < -margin:
-        return "worse"
-    return "close"
 
 
 def baselines(suites: list[str], against: str) -> dict[str, str | None]:
@@ -158,7 +145,8 @@ def _run(
                     run = SUITES[name][0]
                     say(f"{model}: {name}")
                     try:
-                        scores.append(run(con, spec, o))
+                        for n in range(max(1, o.repeat)):
+                            scores.append(replace(run(con, spec, o), run=n))
                     except Skipped as why:
                         skipped[name] = str(why)
                         say(f"{name}: skipped, {why}")
@@ -216,8 +204,49 @@ def mark_kept(
     return result
 
 
+def compare_kept(paths: list[Path], against: str = "current") -> dict[str, Any]:
+    """Kept runs as one result: what several runs asked, a suite's parts
+    together and an item asked more than once counted once (``stats``)."""
+    kept = [json.loads(p.read_text(encoding="utf-8")) for p in paths]
+    if not kept:
+        raise ValueError("name the .json files of the runs to compare")
+    scores: list[Score] = []
+    for one in kept:
+        sets = ",".join(one["options"]["ask_sets"])
+        for row in one["scores"]:
+            s = Score(**row)
+            for item in s.items if s.suite == "ask" else ():
+                item.setdefault("set", sets)  # a run before 2026-12-28
+            scores.append(s)
+    # a reference drawn with another seed is another sample
+    seeds = {one["options"]["seed"] for one in kept}
+    if len(seeds) > 1:
+        raise ValueError(f"these runs drew with different seeds: {sorted(seeds)}")
+    suites = [n for n in SUITES if any(s.suite == n for s in scores)]
+    return {
+        "at": store.now(),
+        "store": ", ".join(dict.fromkeys(one["store"] for one in kept)),
+        "candidates": list(dict.fromkeys(s.model for s in scores)),
+        "against": against,
+        "baselines": baselines(suites, against),
+        "options": kept[0]["options"],
+        "scores": scores,
+        "skipped": {},
+        "from": [p.name for p in paths],
+    }
+
+
+def _percent(low: float, high: float) -> str:
+    return f"{100 * low:.0f} to {100 * high:.0f}%"
+
+
+def _points(share: float) -> str:
+    return f"{100 * share:+.1f}"
+
+
 def report(result: dict[str, Any]) -> str:
-    """The run as Markdown: the table, then each suite's figures per model."""
+    """The run as Markdown: the table, the comparisons, what the other
+    answers came to, then each run's own figures."""
     scores: list[Score] = result["scores"]
     by_suite: dict[str, list[Score]] = {}
     for s in scores:
@@ -235,21 +264,24 @@ def report(result: dict[str, Any]) -> str:
         "| suite | " + " | ".join(names) + " |",
         "|---|" + "---|" * len(names),
     ]
+    tallies = stats.tally(scores)
+    compared = _compared(result, tallies)
     for suite, got in by_suite.items():
-        base = result["baselines"].get(suite)
-        current = next((x for x in got if x.model == base), None)
         cells = []
         for model in names:
             mine = next((x for x in got if x.model == model), None)
+            t = next((t for t in tallies if (t.suite, t.model) == (suite, model)), None)
             if mine is None:
                 cells.append("")
-                continue
-            cell = f"{mine.value:g} of {mine.out_of:g}"
-            if mine is not current:
-                v = verdict(current, mine)
-                cell += f" ({v})" if v else ""
-            cells.append(cell)
+            elif t is None:  # graded by a person
+                cells.append(f"{mine.value:g} of {mine.out_of:g}")
+            else:
+                cell = f"{t.value:.4g} of {t.total:g} ({_percent(*stats.spread(t))})"
+                c = next((c for c in compared if (c.suite, c.other) == (suite, model)),
+                         None)  # fmt: skip
+                cells.append(f"{cell} {c.verdict}" if c else cell)
         lines.append(f"| {suite}: {got[0].primary} | " + " | ".join(cells) + " |")
+    lines += _comparisons(compared) + _kinds(tallies)
     lines += ["", "| suite | model | n | seconds | off format | figures |"]
     lines.append("|---|---|---|---|---|---|")
     for s in scores:
@@ -263,6 +295,71 @@ def report(result: dict[str, Any]) -> str:
     for suite in ("vision", "schematics"):
         lines += _readings(suite, [s for s in scores if s.suite == suite])
     return "\n".join(lines) + "\n"
+
+
+def _compared(
+    result: dict[str, Any], tallies: list[stats.Tally]
+) -> list[stats.Compared]:
+    """Every model against its suite's baseline, corrected together."""
+    out = []
+    for t in tallies:
+        name = result["baselines"].get(t.suite)
+        base = next((b for b in tallies if (b.suite, b.model) == (t.suite, name)), None)
+        if base is not None and base is not t:
+            out.append(stats.compare(base, t))
+    return stats.corrected(out)
+
+
+def _comparisons(compared: list[stats.Compared]) -> list[str]:
+    if not compared:
+        return []
+    lines = [
+        "",
+        (
+            "In points of a hundred, on the items both were asked. The chance is"
+            " that of so large a difference between equal models: alone, and"
+            f" corrected for the {len(compared)} comparisons here. `open`: too"
+            " few items to say; the last column is how many would show"
+            f" {100 * stats.CLOSE:.0f} points."
+        ),
+        "",
+        (
+            "| suite | model | against | n | difference | 95% range"
+            " | alone | corrected | | items |"
+        ),
+        "|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for c in compared:
+        lines.append(
+            f"| {c.suite} | {c.other} | {c.base} | {c.n} | {_points(c.difference)}"
+            f" | {_points(c.low)} to {_points(c.high)} | {c.p:.3f} | {c.corrected:.3f}"
+            f" | {c.verdict} | {c.needed if c.verdict == 'open' else ''} |"
+        )
+    return lines
+
+
+def _kinds(tallies: list[stats.Tally]) -> list[str]:
+    """What the answers came to, and an answer's seconds: the middle one
+    and the one in ten that takes longest."""
+    if not tallies:
+        return []
+    lines = [
+        "",
+        "| suite | model | answers | "
+        + " | ".join(stats.KINDS)
+        + " | s | slowest 10% |",
+        "|---|---|---|" + "---|" * (len(stats.KINDS) + 2),
+    ]
+    for t in tallies:
+        total = t.kinds.total()
+        shares = " | ".join(f"{100 * t.kinds[k] / total:.0f}%" for k in stats.KINDS)
+        took = sorted(t.seconds)
+        times = (
+            f"{took[len(took) // 2]:.1f} | {took[int(len(took) * 0.9)]:.1f}"
+            if took else " | "
+        )  # fmt: skip
+        lines.append(f"| {t.suite} | {t.model} | {total} | {shares} | {times} |")
+    return lines
 
 
 def _readings(suite: str, readings: list[Score]) -> list[str]:

@@ -61,6 +61,7 @@ class Options:
     questions: int = 120  # of facts.yaml, for reads and quote (``bench.facts``)
     again: int = 40  # of facts.yaml, those the first search misses
     marker: str | None = None  # the model that marks answers; none of those measured
+    repeat: int = 1  # how often each model runs each suite (``stats``)
 
 
 @dataclass
@@ -87,6 +88,7 @@ class Score:
     off_format: int = 0  # replies off the step's format
     items: list[dict[str, Any]] = field(default_factory=list)  # ids, never titles
     note: str = ""
+    run: int = 0  # which of ``Options.repeat``
     # answers to mark once every model has answered; never written to a file
     pending: list[Pending] = field(default_factory=list)
 
@@ -136,7 +138,7 @@ def dates(con: sqlite3.Connection, spec: models.ModelSpec, o: Options) -> Score:
         gold = str(row["published"] or "")
         if reading.off_format(raw):
             s.off_format += 1
-        item: dict[str, Any] = {"doc": row["id"], "gold": gold}
+        item: dict[str, Any] = {"doc": row["id"], "gold": gold, "s": round(seconds, 2)}
         if got is not None:
             m["answered"] += 1
             item["date"] = got.date
@@ -188,7 +190,7 @@ def titles(con: sqlite3.Connection, spec: models.ModelSpec, o: Options) -> Score
             partial(reading.guess_title, runtime, text, filename=None, heading=heading),
         )
         s.seconds += seconds
-        item: dict[str, Any] = {"doc": row["id"]}
+        item: dict[str, Any] = {"doc": row["id"], "s": round(seconds, 2)}
         if guess is None:
             s.off_format += 1  # nothing usable came back
         else:
@@ -268,7 +270,7 @@ def extract(con: sqlite3.Connection, spec: models.ModelSpec, o: Options) -> Scor
         m["in common"] += common
         s.items.append(
             {"doc": doc_id, "triples": len(result.triples), "valid": valid,
-             "reference": len(ref), "in common": common}
+             "reference": len(ref), "in common": common, "s": round(seconds, 2)}
         )  # fmt: skip
     # a server that ignores the grammar counts its misses (models.FORMAT)
     s.off_format = models.FORMAT["missed"] - misses["missed"]
@@ -302,17 +304,17 @@ def ask(con: sqlite3.Connection, spec: models.ModelSpec, o: Options) -> Score:
     (``steps.ask.steps``), over each set of ``Options.ask_sets``."""
     from prax.answering import ask as asking
 
-    questions: list[dict[str, Any]] = []
+    questions: list[tuple[str, int, dict[str, Any]]] = []
     for name in o.ask_sets:
-        with_set = set_file(o, name)
-        questions += list(with_set.get("questions") or [])
+        rows = set_file(o, name).get("questions") or []
+        questions += [(name, i, q) for i, q in enumerate(rows)]
     if not questions:
         raise Skipped("the question sets hold no questions")
     answerer = asking.answerer_named(spec.name)
     steps = asking.default_steps()
     s = Score("ask", spec.name, 0, "match", note=f"{steps} steps")
     m = {"sources": 0, "cited": 0, "match": 0, "failed": 0}
-    for i, q in enumerate(questions):
+    for name, i, q in questions:
         s.n += 1
         try:
             result, seconds = card.patient(
@@ -321,13 +323,16 @@ def ask(con: sqlite3.Connection, spec: models.ModelSpec, o: Options) -> Score:
             )
         except Exception as exc:  # noqa: BLE001 - one question's failure, counted
             m["failed"] += 1
-            s.items.append({"q": i, "error": str(exc)[:200]})
+            s.items.append({"set": name, "q": i, "error": str(exc)[:200]})
             continue
         s.seconds += seconds
         got = score_answer(q, result)
         for k, v in got.items():
             m[k] += v
-        s.items.append({"q": i, **got})
+        cites = len(result.get("citations") or [])
+        s.items.append(
+            {"set": name, "q": i, **got, "cites": cites, "s": round(seconds, 2)}
+        )
     s.metrics = {k: float(v) for k, v in m.items()}
     return s
 

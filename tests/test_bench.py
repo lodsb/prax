@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from dataclasses import asdict
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -15,7 +16,7 @@ import yaml
 
 from prax import models, store
 from prax.answering import ask
-from prax.bench import card, facts, making, run, suites
+from prax.bench import card, facts, making, run, stats, suites
 from prax.bench.suites import Options, Score
 
 HOST = """\
@@ -73,21 +74,131 @@ def _dated(con: sqlite3.Connection, n: int, *, year: str = "2015") -> list[int]:
     return ids
 
 
+def _asked(model: str, right: list[int], **more: Any) -> Score:
+    """An ask of ``len(right)`` questions, the ones marked 1 matched."""
+    items = [{"set": "a", "q": i, "match": bool(x)} for i, x in enumerate(right)]
+    n, got = len(right), {"match": float(sum(right))}
+    return Score("ask", model, n, "match", metrics=got, items=items, **more)
+
+
+def _against(base: list[int], other: list[int]) -> stats.Compared:
+    a, b = stats.tally([_asked("a", base), _asked("b", other)])
+    return stats.corrected([stats.compare(a, b)])[0]
+
+
 def test_a_verdict_needs_more_than_noise() -> None:
-    now = Score("dates", "now", 100, "year right", metrics={"year right": 70})
-    assert run.verdict(
-        now, Score("dates", "a", 100, "year right", metrics={"year right": 80})
+    # 110 against 104 of 127, 11 lost and 5 won: McNemar's exact 0.210
+    # (hrnkste, 2026-12-28), once "worse" by the count alone
+    base = [1] * 110 + [0] * 17
+    got = _against(base, [0] * 11 + [1] * 104 + [0] * 12)
+    assert (got.n, round(got.p, 3), got.verdict) == (127, 0.21, "open")
+    assert got.low < got.difference < 0 < got.high
+    assert 300 < got.needed < 500
+    # 24 lost and 1 won
+    got = _against([1] * 75 + [0] * 45, [0] * 24 + [1] * 52 + [0] * 44)
+    assert got.verdict == "worse" and got.p < 0.001
+    assert _against([0] * 30 + [1] * 70, [1] * 100).verdict == "better"
+
+
+def test_two_models_are_the_same_only_where_enough_items_say_so() -> None:
+    assert _against([1] * 200, [1] * 200).verdict == "same"
+    # six alike do not rule out a difference in every third
+    assert _against([1] * 6, [1] * 6).verdict == "open"
+
+
+def test_many_comparisons_correct_each_other() -> None:
+    a, b = stats.tally([_asked("a", [1] * 60), _asked("b", [0] * 7 + [1] * 53)])
+    alone = stats.corrected([stats.compare(a, b)])[0]
+    assert alone.verdict == "worse" and round(alone.p, 4) == 0.0156
+    many = stats.corrected([stats.compare(a, b) for _ in range(4)])
+    assert {c.verdict for c in many} == {"open"}
+
+
+def test_an_item_asked_three_times_is_one_item() -> None:
+    runs = [_asked("a", [1, 0, 0, 1]), _asked("a", [1, 0, 1, 1], run=1),
+            _asked("a", [1, 0, 0, 1], run=2)]  # fmt: skip
+    [t] = stats.tally(runs)
+    assert (t.runs, len(t.earned), t.kinds.total()) == (3, 4, 12)
+    assert t.earned[("a", 2)] == pytest.approx(1 / 3)
+    assert t.value == pytest.approx(2 + 1 / 3)
+
+
+def test_the_range_of_a_share_is_wilson_s_and_of_facts_the_documents() -> None:
+    low, high = stats.wilson(110 / 127, 127)
+    assert (round(low, 3), round(high, 3)) == (0.796, 0.915)
+    items = [
+        {"doc": i, "triples": 9, "in common": c, "reference": 10}
+        for i, c in enumerate([1, 9, 1, 9, 1, 9, 1, 9])
+    ]
+    [t] = stats.tally([Score("extract", "a", 8, "in common", items=items)])
+    low, high = stats.spread(t)
+    # eight documents, not eighty facts: far wider than 39 to 61%
+    assert t.share == 0.5 and low < 0.3 and high > 0.7
+
+
+@pytest.mark.parametrize(
+    ("suite", "item", "kind"),
+    [
+        ("dates", {"gold": "2015-03", "date": "2015"}, "right"),
+        ("dates", {"gold": "2015-03", "date": "2016"}, "wrong"),
+        ("dates", {"gold": "2015-03"}, "none"),
+        ("titles", {"right": False}, "wrong"),
+        ("titles", {}, "none"),
+        ("ask", {"match": False, "cites": 0}, "none"),
+        ("ask", {"match": False, "cites": 2}, "other"),
+        ("ask", {"error": "gone"}, "failed"),
+        ("quote", {"quote": "not there"}, "wrong"),
+        ("quote", {"quote": "short"}, "none"),
+        ("again", {"found": False, "moves": ["search"]}, "other"),
+        ("again", {"found": False, "moves": []}, "none"),
+        ("reads", {"found": "none"}, "none"),
+        ("reads", {"found": "failed: gone"}, "failed"),
+    ],
+)
+def test_a_wrong_answer_is_told_from_none(
+    suite: str, item: dict[str, Any], kind: str
+) -> None:
+    got = stats.outcome(suite, item)
+    assert got is not None and got[2] == kind
+
+
+def test_kept_runs_are_read_as_one(host: Path, tmp_path: Path) -> None:
+    """Parts of a comparison run apart, their questions both numbered from 0,
+    and a run from before an item named its set."""
+    paths = []
+    for name, model, right in (
+        ("one", "now", [1, 1, 0]), ("two", "now", [1, 0]),
+        ("one", "new", [1, 0, 0]), ("two", "new", [1, 0]),
+    ):  # fmt: skip
+        s = _asked(model, right)
+        for item in s.items:
+            del item["set"]
+        row = {k: v for k, v in asdict(s).items() if k not in ("pending", "run")}
+        kept = {"store": "copy", "scores": [row],
+                "options": {"ask_sets": [name], "seed": 3}}  # fmt: skip
+        paths.append(tmp_path / f"{name}-{model}.json")
+        paths[-1].write_text(json.dumps(kept))
+    result = run.compare_kept(paths, "now")
+    text = run.report(result)
+    assert "| ask: match | 3 of 5 (23 to 88%) | 2 of 5 (12 to 77%) open |" in text
+    kept["options"]["seed"] = 4
+    paths[-1].write_text(json.dumps(kept))
+    with pytest.raises(ValueError, match="different seeds"):
+        run.compare_kept(paths)
+
+
+def test_a_suite_is_run_as_often_as_asked(
+    con: sqlite3.Connection, host: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _dated(con, 4)
+    years = iter([2015, 2015, 2015, 2015, 2015, 2015, 2015, 1999])
+    _replies(monkeypatch, {"new": lambda s, u: f"{next(years)} | Workshop 2015"})
+    result = run.bench(
+        ["new"], suites=["dates"], against="none", options=Options(sample=4, repeat=2)
     )
-    assert run.verdict(
-        now, Score("d", "a", 100, "year right", metrics={"year right": 76})
-    ) == ("better")
-    assert run.verdict(
-        now, Score("d", "a", 100, "year right", metrics={"year right": 73})
-    ) == ("close")
-    assert run.verdict(
-        now, Score("d", "a", 100, "year right", metrics={"year right": 50})
-    ) == ("worse")
-    assert run.verdict(None, now) == ""
+    assert [s.run for s in result["scores"]] == [0, 1]
+    [t] = stats.tally(result["scores"])
+    assert (t.runs, t.kinds["right"], t.value) == (2, 7, 3.5)
 
 
 def test_the_step_s_model_runs_first_and_each_model_once(host: Path) -> None:
@@ -178,8 +289,12 @@ def test_the_run_compares_with_the_step_s_model_and_shows_no_title(
     result = run.bench(["new"], suites=["dates", "titles"], options=Options(sample=6))
     text = run.report(result)
     assert result["baselines"] == {"dates": "now", "titles": "now"}
-    assert "| dates: year right | 6 of 6 | 0 of 6 (worse) |" in text
-    assert "| titles: title right | 1 of 6 | 0 of 6 (close) |" in text
+    assert (
+        "| dates: year right | 6 of 6 (61 to 100%) | 0 of 6 (0 to 39%) open |" in text
+    )
+    assert (
+        "| titles: title right | 1 of 6 (3 to 56%) | 0 of 6 (0 to 39%) open |" in text
+    )
     assert SECRET_TITLE not in text
     where = run.save(result, text, host / "bench")
     assert where.exists() and where.with_suffix(".json").exists()
@@ -365,7 +480,9 @@ def test_the_marker_marks_once_every_model_has_answered(
     assert now.metrics["nothing: none"] == 2
     assert (new.metrics["found: right"], new.metrics["found: other"]) == (0, 2)
     text = run.report(result)
-    assert "| reads: found: right | 2 of 2 | 0 of 2 (close) |" in text
+    assert (
+        "| reads: found: right | 2 of 2 (34 to 100%) | 0 of 2 (0 to 66%) open |" in text
+    )
     # neither a question nor an answer is kept
     kept = run.save(result, text, host / "bench").with_suffix(".json").read_text()
     assert "beech" not in kept and "blades" not in kept and '"found": "right"' in kept

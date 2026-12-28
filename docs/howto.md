@@ -2056,9 +2056,7 @@ model. When another program takes the card in the middle, a question of
 `ask`, `reads`, `quote` or `again` waits up to four hours for its server
 (`card.PATIENCE_S`). A search never shows a personal document to the model. Documents are drawn with `--seed` (3) and never a personal one.
 A reply off the step's format is counted apart (`off format`) from a
-wrong answer. The verdict beside each other model is `better` or
-`worse` when it differs by more than 5% of the items (at least two),
-else `close`. The report and the per-item results (document ids, never
+wrong answer. The report and the per-item results (document ids, never
 a title) are kept in `bench/` beside prax.yaml. A paid model (one with
 a price, or `kind: claude`) and a hosted API (a key, no server prax
 starts) are asked only with `--allow-paid`: the bench sends them the
@@ -2068,6 +2066,30 @@ own earlier extraction there. A target counts as met under any name the
 library knows it by. Documents `extract.yaml` lists are taken only where
 they are open, live and read by the reference reader. The sets of the extract and ask suites are read from `--sets`
 (`tests/eval`); a suite whose set is missing is skipped and says so.
+
+**How sure a result is** (`prax.bench.stats`). Each score has its 95%
+range. Two models are compared on the items both were asked, and the
+verdict says what the items allow:
+
+| verdict | means |
+|---|---|
+| `better`, `worse` | equal models would differ this much in fewer than 5% of runs, after correction for the number of comparisons in the report (sign-flip test, Holm) |
+| `same` | the whole range of the difference is within 5 points of a hundred |
+| `open` | too few items to say either; the report gives the number that would show 5 points |
+
+`open` is the usual answer for a set of 40 or 120 questions. Do not
+read a difference into it. A table further down says what the other
+answers came to: `wrong` contradicts the reference, `other` differs from
+it and may still hold, `none` is no answer. A model that says nothing is
+safer than one that is wrong as often.
+
+`--repeat 3` runs each suite three times. An item asked three times still
+counts once, with the average, so repeating shows how steady a model is
+and does not replace more items. `--compare` reads kept reports as one,
+for a comparison that ran in parts, and asks no model:
+
+    prax bench --compare ~/prax-data/bench/2026-12-2*.json
+    prax bench --compare a.json b.json --against server-q4
 
 ## 3i. Ask: questions answered from the library
 

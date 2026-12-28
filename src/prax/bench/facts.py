@@ -136,6 +136,8 @@ def reads(con: sqlite3.Connection, spec: models.ModelSpec, o: Options) -> Score:
                 item[c] = f"failed: {str(exc)[:200]}"
                 continue
             s.seconds += seconds
+            if c == "found":
+                item["s"] = round(seconds, 2)
             s.pending.append(Pending(item, c, f.q, f.answer, f.source, text))
     return s
 
@@ -248,6 +250,7 @@ def quote(con: sqlite3.Connection, spec: models.ModelSpec, o: Options) -> Score:
             item["error"] = str(exc)[:200]
         else:
             s.seconds += seconds
+            item["s"] = round(seconds, 2)
             # what it was shown of a passage: its title and place count too
             got = checked(
                 reply, [f"{p.label()} {p.text}" for p in bundle.passages], f.q
@@ -301,6 +304,7 @@ def again(con: sqlite3.Connection, spec: models.ModelSpec, o: Options) -> Score:
         moves = [t["action"] for t in result["trail"] if t["n"] > 0]
         item["found"] = f.doc in {p["doc_id"] for p in result["passages"]}
         item["moves"] = moves
+        item["s"] = round(seconds, 2)
         s.metrics["document found"] += item["found"]
         s.metrics["searched again"] += "search" in moves
         s.metrics["steps"] += len(moves)

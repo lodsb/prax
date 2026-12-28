@@ -515,6 +515,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="mark the answers an earlier run left without a mark (its"
         " -unmarked.json), with --marker",
     )
+    s.add_argument(
+        "--compare",
+        nargs="+",
+        metavar="FILE",
+        help="read kept runs (.json) as one and compare the models again;"
+        " --against NAME, or the step's model now",
+    )
+    s.add_argument("--repeat", type=int, help="run each suite this often (1)")
     s.add_argument("--seed", type=int, default=3)
     s.add_argument(
         "--sets",

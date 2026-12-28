@@ -25,6 +25,8 @@ def bench(a: Any) -> int:
     if a.again:
         o.again = a.again
     o.marker = a.marker
+    if a.repeat:
+        o.repeat = a.repeat
     if a.ask_set:
         o.ask_sets = tuple(a.ask_set)
     try:
@@ -35,8 +37,10 @@ def bench(a: Any) -> int:
             result = run.mark_kept(
                 Path(a.mark), a.marker, allow_paid=a.allow_paid, say=out.say
             )
+        elif a.compare:
+            result = run.compare_kept([Path(f) for f in a.compare], a.against)
         elif not a.models:
-            out.fail("name a model of prax.yaml, or --mark FILE")
+            out.fail("name a model of prax.yaml, --mark FILE or --compare FILE...")
             return 2
         else:
             result = run.bench(
@@ -51,6 +55,9 @@ def bench(a: Any) -> int:
         out.fail(str(exc))
         return 2
     text = run.report(result)
+    if a.compare and not a.out:
+        out.say(text)  # nothing new to keep: the runs are kept already
+        return 0
     where = run.save(result, text, Path(a.out) if a.out else None)
     out.say(text.split("\n## ")[0])
     out.say(f"kept in {where} (and .json beside it)")
