@@ -25,7 +25,6 @@ it for one run):
 from __future__ import annotations
 
 import functools
-import importlib
 import json
 import re
 import urllib.request
@@ -99,7 +98,6 @@ class OnnxReranker:
     def _resolve(self) -> None:
         if self._session is not None:
             return
-        tokenizers = importlib.import_module("tokenizers")
         providers = sessions.providers_for("rerank", self.providers)
         gpu = providers[0] != "CPUExecutionProvider"
         variant = (
@@ -113,12 +111,9 @@ class OnnxReranker:
             providers=providers,
         )
         self._inputs = {i.name for i in self._session.get_inputs()}
-        tok = tokenizers.Tokenizer.from_file(
-            str(fetch.model_file(self.spec.repo, "tokenizer.json"))
+        self._tokenizer = sessions.tokenizer(
+            fetch.model_file(self.spec.repo, "tokenizer.json"), self.spec.max_tokens
         )
-        tok.enable_truncation(self.spec.max_tokens)
-        tok.enable_padding()
-        self._tokenizer = tok
         self.variant = variant
         self.providers = providers
 

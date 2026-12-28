@@ -41,6 +41,7 @@ def host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     where.mkdir()
     (where / "prax.yaml").write_text(HOST, encoding="utf-8")
     monkeypatch.setenv("PRAX_CONFIG", str(where / "prax.yaml"))
+    monkeypatch.setenv("PRAX_EMBED", "hash")  # nothing is downloaded in a test
     monkeypatch.setattr(card, "ready", lambda spec: True)
     return where
 

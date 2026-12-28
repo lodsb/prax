@@ -36,7 +36,6 @@ from __future__ import annotations
 
 import functools
 import hashlib
-import importlib
 import re
 from dataclasses import dataclass, field
 from typing import Any, Protocol
@@ -127,7 +126,6 @@ class OnnxEmbedder:
     def _resolve(self) -> None:
         if self._session is not None:
             return
-        tokenizers = importlib.import_module("tokenizers")
         providers = sessions.providers_for("embeddings", self.providers)
         variant = (
             self.variant or config.setting("embeddings.variant", "PRAX_EMBED_VARIANT")
@@ -137,12 +135,9 @@ class OnnxEmbedder:
             path, "embeddings", providers=providers, threads=self.threads
         )
         self._inputs = {i.name for i in self._session.get_inputs()}
-        tok = tokenizers.Tokenizer.from_file(
-            str(fetch.model_file(self.spec.repo, self.spec.tokenizer))
+        self._tokenizer = sessions.tokenizer(
+            fetch.model_file(self.spec.repo, self.spec.tokenizer), self.spec.max_tokens
         )
-        tok.enable_truncation(self.spec.max_tokens)
-        tok.enable_padding()
-        self._tokenizer = tok
         self.variant = variant
         self.providers = providers
 

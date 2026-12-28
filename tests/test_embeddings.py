@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 
 from prax import store
-from prax.ml import embeddings
+from prax.ml import embeddings, sessions
 
 needs_usearch = pytest.mark.skipif(
     not store.vectors_available(), reason="usearch not installed"
@@ -603,3 +603,18 @@ def test_a_small_domain_fills_a_vector_page(con: sqlite3.Connection) -> None:
     _embed_all(con)
     got = store.search(con, "reverb hall", limit=10, domain="kitchen", mode="vec")
     assert len(got) == 10 and {h["doc_id"] for h in got} <= kitchen
+
+
+def test_the_real_tokenizer_library_cuts_and_pads(tmp_path: Path) -> None:
+    """What the embedder, the reranker and the labeller ask of the
+    ``tokenizers`` library, on a vocabulary of three words: its 1.0 dropped
+    both calls, and no test had run them (CI, 2026-12-28)."""
+    tokenizers = pytest.importorskip("tokenizers")
+    words = tokenizers.models.WordLevel({"[PAD]": 0, "tape": 1, "loop": 2}, "[PAD]")
+    made = tokenizers.Tokenizer(words)
+    made.pre_tokenizer = tokenizers.pre_tokenizers.Whitespace()
+    made.save(str(tmp_path / "tokenizer.json"))
+    tok = sessions.tokenizer(tmp_path / "tokenizer.json", 3)
+    long, short = tok.encode_batch(["tape loop tape loop", "loop"])
+    assert (long.ids, long.attention_mask) == ([1, 2, 1], [1, 1, 1])
+    assert (short.ids, short.attention_mask) == ([2, 0, 0], [1, 0, 0])

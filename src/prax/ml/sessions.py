@@ -21,6 +21,7 @@ three settings from it; the variable in brackets overrides one for a run:
 from __future__ import annotations
 
 import importlib
+from pathlib import Path
 from typing import Any
 
 from prax import config
@@ -93,3 +94,15 @@ def session(
     opts.enable_cpu_mem_arena, run = arena_options(ort, mode, section)
     chosen = providers_for(section, providers)
     return ort.InferenceSession(model, opts, providers=chosen), run
+
+
+def tokenizer(path: Path | str, max_tokens: int) -> Any:
+    """The tokenizer of a ``tokenizer.json``, for batches: a text is cut at
+    ``max_tokens`` and a batch padded to its longest. It is the API of
+    ``tokenizers`` before 1.0 (pyproject holds it there): 1.0 dropped both
+    calls and encodes through ``compile()``."""
+    tokenizers = importlib.import_module("tokenizers")
+    tok = tokenizers.Tokenizer.from_file(str(path))
+    tok.enable_truncation(max_tokens)
+    tok.enable_padding()
+    return tok

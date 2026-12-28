@@ -25,7 +25,6 @@ uses it when ``steps.genres.method`` is ``small``.
 
 from __future__ import annotations
 
-import importlib
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -83,15 +82,13 @@ class Labeller:
     def _resolve(self) -> None:
         if self._session is not None:
             return
-        tokenizers = importlib.import_module("tokenizers")
         # the embedder's threads and arena, on the CPU whatever it runs on
         self._session, self._run_options = sessions.session(
             str(self.path / "encoder.onnx"), "embeddings", providers=sessions.CPU
         )
-        tok = tokenizers.Tokenizer.from_file(str(self.path / "tokenizer.json"))
-        tok.enable_truncation(int(self.meta.get("max_tokens", MAX_TOKENS)))
-        tok.enable_padding()
-        self._tokenizer = tok
+        self._tokenizer = sessions.tokenizer(
+            self.path / "tokenizer.json", int(self.meta.get("max_tokens", MAX_TOKENS))
+        )
         head = np.load(self.path / "head.npz")
         self._w, self._b = head["w"], head["b"]
 

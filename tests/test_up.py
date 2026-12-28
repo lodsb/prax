@@ -583,7 +583,13 @@ def test_a_swap_hands_the_card_over_and_takes_it_back(
         group = status["groups"]["card"]
         assert group["holder"] == "marker" and group["was_up"] == ["llama-server"]
         assert group["fits"] is False
-        assert status["roles"]["llama-server"]["state"] in ("paused", "stopped", "down")
+        # the holder's own thread says so, a tick after its process ended
+        wait_for(
+            lambda: (
+                _read_status(data_dir)["roles"]["llama-server"]["state"]
+                in ("paused", "stopped", "down")
+            )
+        )
         # nothing waits any more: the card goes back on its own
         waiting.clear()
         wait_for(lambda: runs_of(mark_a) >= 2)
