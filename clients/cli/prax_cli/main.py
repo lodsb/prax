@@ -484,7 +484,9 @@ def build_parser() -> argparse.ArgumentParser:
             "  PRAX_DATA_DIR=~/prax-copy prax bench server-q4 --suite dates titles\n"
             "  PRAX_DATA_DIR=~/prax-copy prax bench strata-flash --suite vision\n"
             "  PRAX_DATA_DIR=~/prax-copy prax bench server-new --suite reads quote"
-            " --marker server-27b"
+            " --marker server-27b\n"
+            "  PRAX_DATA_DIR=~/prax-copy prax bench server-new --suite background"
+            " --marker server-q4"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -493,7 +495,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--suite",
         nargs="+",
         help="dates, titles, extract, ask, vision, schematics, reads, quote, again"
-        " (default: all)",
+        " (default: all of these); background: pairs, worlddates, names,"
+        " translate, sections, regions, types, formulas, transcripts",
     )
     s.add_argument(
         "--against",
@@ -505,9 +508,11 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--schematics", type=int, help="figures for schematics (20)")
     s.add_argument("--questions", type=int, help="of facts.yaml, reads and quote (120)")
     s.add_argument("--again", type=int, help="of facts.yaml, missed by search (40)")
+    s.add_argument("--jobs", type=int, help="items of each background job")
     s.add_argument(
         "--marker",
-        help="the model that marks the answers of reads: one that is not measured",
+        help="the model that marks the answers of reads and judges those of the"
+        " background jobs: one that is not measured",
     )
     s.add_argument(
         "--mark",

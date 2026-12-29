@@ -1,0 +1,247 @@
+# Known equations, each with a reading in words that is right and one that is
+# wrong: the control of the judge of the suite `formulas`
+# (prax.bench.judging). Written from general knowledge, by no model that
+# is measured or judges.
+- latex: F = m a
+  around: Newton's second law relates force, mass and acceleration.
+  right: The force on a body equals its mass times its acceleration.
+  wrong: The force on a body equals its mass divided by its acceleration.
+- latex: E = m c^2
+  around: E is the energy of a body at rest, m its mass and c the speed of light.
+  right: The rest energy is the mass times the square of the speed of light.
+  wrong: The rest energy is the square of the mass times the speed of light.
+- latex: V = I R
+  around: Ohm's law for a resistor R carrying the current I.
+  right: The voltage across the resistor is the current through it times its resistance.
+  wrong: The voltage across the resistor is the current through it divided by its resistance.
+- latex: P = \frac{V^2}{R}
+  around: P is the power turned into heat in a resistor R at the voltage V.
+  right: The power is the square of the voltage divided by the resistance.
+  wrong: The power is the voltage divided by the square of the resistance.
+- latex: f_c = \frac{1}{2 \pi R C}
+  around: The cutoff frequency of a first-order low-pass filter with resistor R and capacitor
+    C.
+  right: The cutoff frequency is one over two pi times the product of the resistance and the
+    capacitance.
+  wrong: The cutoff frequency is two pi times the product of the resistance and the capacitance.
+- latex: \frac{1}{R} = \frac{1}{R_1} + \frac{1}{R_2}
+  around: Two resistors R_1 and R_2 are connected in parallel; R is what they come to together.
+  right: The reciprocal of the total resistance is the sum of the reciprocals of the two resistances.
+  wrong: The total resistance is the sum of the two resistances.
+- latex: T = 2 \pi \sqrt{\frac{L}{g}}
+  around: The period T of a pendulum of length L for small swings, with g the acceleration
+    of gravity.
+  right: The period is two pi times the square root of the length divided by the acceleration
+    of gravity.
+  wrong: The period is two pi times the square root of the acceleration of gravity divided
+    by the length.
+- latex: F = G \frac{m_1 m_2}{r^2}
+  around: The attraction between two masses at the distance r, with G the gravitational constant.
+  right: The force is the gravitational constant times the product of the masses, divided
+    by the square of their distance.
+  wrong: The force is the gravitational constant times the sum of the masses, divided by the
+    square of their distance.
+- latex: p V = n R T
+  around: 'The ideal gas law: pressure p, volume V, amount n, gas constant R, temperature
+    T.'
+  right: The pressure times the volume equals the amount of gas times the gas constant times
+    the temperature.
+  wrong: The pressure divided by the volume equals the amount of gas times the gas constant
+    times the temperature.
+- latex: a^2 + b^2 = c^2
+  around: A right triangle with the legs a and b and the hypotenuse c.
+  right: The squares of the two legs add up to the square of the hypotenuse.
+  wrong: The lengths of the two legs add up to the length of the hypotenuse.
+- latex: x = \frac{-b \pm \sqrt{b^2 - 4 a c}}{2 a}
+  around: The solutions of a quadratic equation with the coefficients a, b and c.
+  right: The solutions are minus b, plus or minus the square root of b squared minus four
+    a c, all over two a.
+  wrong: The solutions are minus b, plus or minus the square root of b squared plus four a
+    c, all over two a.
+- latex: e^{i \pi} + 1 = 0
+  around: Euler's identity.
+  right: E to the power of i times pi, plus one, is zero.
+  wrong: E to the power of i times pi, minus one, is zero.
+- latex: \sum_{k=1}^{n} k = \frac{n (n + 1)}{2}
+  around: The sum of the first n natural numbers.
+  right: The sum of the whole numbers from one to n is n times n plus one, divided by two.
+  wrong: The sum of the squares from one to n is n times n plus one, divided by two.
+- latex: \sum_{k=0}^{\infty} q^k = \frac{1}{1 - q}
+  around: The geometric series for an absolute value of q below one.
+  right: The sum of all powers of q from the zeroth on is one divided by one minus q.
+  wrong: The sum of all powers of q from the zeroth on is one divided by one plus q.
+- latex: P(A \mid B) = \frac{P(B \mid A) P(A)}{P(B)}
+  around: Bayes' theorem for two events A and B.
+  right: The probability of A given B is the probability of B given A times the probability
+    of A, divided by the probability of B.
+  wrong: The probability of A given B is the probability of B given A times the probability
+    of B, divided by the probability of A.
+- latex: \bar{x} = \frac{1}{n} \sum_{i=1}^{n} x_i
+  around: The mean of n measurements.
+  right: The mean is the sum of all measurements divided by their number.
+  wrong: The mean is the largest measurement divided by the number of measurements.
+- latex: \sigma^2 = \frac{1}{n} \sum_{i=1}^{n} (x_i - \mu)^2
+  around: The variance of a population of n values with the mean mu.
+  right: The variance is the average of the squared distances of the values from the mean.
+  wrong: The variance is the average of the absolute distances of the values from the mean.
+- latex: H(X) = -\sum_{x} p(x) \log p(x)
+  around: The entropy of a discrete random variable X.
+  right: The entropy is minus the sum, over all values, of each probability times its logarithm.
+  wrong: The entropy is minus the sum, over all values, of the logarithms of the probabilities
+    alone.
+- latex: I(X; Y) = H(X) - H(X \mid Y)
+  around: The mutual information of two random variables, with H the entropy.
+  right: The mutual information is the entropy of X minus the entropy of X that is left once
+    Y is known.
+  wrong: The mutual information is the entropy of X plus the entropy of X that is left once
+    Y is known.
+- latex: w_{t+1} = w_t - \eta \nabla L(w_t)
+  around: Gradient descent on the loss L with the learning rate eta.
+  right: The new weights are the old weights minus the learning rate times the gradient of
+    the loss.
+  wrong: The new weights are the old weights plus the learning rate times the gradient of
+    the loss.
+- latex: \sigma(x) = \frac{1}{1 + e^{-x}}
+  around: The logistic function.
+  right: The function is one divided by one plus e to the power of minus x.
+  wrong: The function is one divided by one minus e to the power of minus x.
+- latex: p_i = \frac{e^{z_i}}{\sum_{j} e^{z_j}}
+  around: The softmax turns the scores z into probabilities.
+  right: Each probability is the exponential of its score divided by the sum of the exponentials
+    of all scores.
+  wrong: Each probability is its score divided by the sum of all scores, without exponentials.
+- latex: \cos \theta = \frac{a \cdot b}{\|a\| \|b\|}
+  around: The angle theta between two vectors a and b.
+  right: The cosine of the angle is the dot product of the vectors divided by the product
+    of their lengths.
+  wrong: The cosine of the angle is the dot product of the vectors divided by the sum of their
+    lengths.
+- latex: y[n] = \sum_{k=0}^{M} b_k x[n - k]
+  around: 'A filter with finite impulse response: x is the input, y the output, b the coefficients.'
+  right: Each output sample is the weighted sum of the current input sample and the M before
+    it.
+  wrong: Each output sample is the weighted sum of the M output samples before it.
+- latex: y[n] = (1 - a) x[n] + a y[n - 1]
+  around: A one-pole smoother with the coefficient a between zero and one.
+  right: The output is one minus a times the input plus a times the previous output.
+  wrong: The output is a times the input plus one minus a times the previous output.
+- latex: X[k] = \sum_{n=0}^{N-1} x[n] e^{-2 \pi i k n / N}
+  around: The discrete Fourier transform of a signal x of length N.
+  right: Each frequency bin is the sum over all samples of the sample times a complex exponential
+    of that frequency.
+  wrong: Each frequency bin is the product over all samples of the sample times a complex
+    exponential of that frequency.
+- latex: f_s > 2 f_{max}
+  around: The sampling theorem for a signal whose highest frequency is f_max.
+  right: The sampling rate has to be more than twice the highest frequency in the signal.
+  wrong: The sampling rate has to be more than half the highest frequency in the signal.
+- latex: f_n = f_0 \cdot 2^{n / 12}
+  around: 'Equal temperament: the frequency n semitones above a reference f_0.'
+  right: The frequency is the reference frequency times two to the power of n twelfths.
+  wrong: The frequency is the reference frequency times twelve to the power of n halves.
+- latex: L = 20 \log_{10} \frac{p}{p_0}
+  around: The sound pressure level in decibels, with the reference pressure p_0.
+  right: The level is twenty times the base-ten logarithm of the pressure over the reference
+    pressure.
+  wrong: The level is ten times the natural logarithm of the pressure over the reference pressure.
+- latex: \frac{d}{dx} \sin x = \cos x
+  around: A basic derivative.
+  right: The derivative of the sine is the cosine.
+  wrong: The derivative of the sine is minus the cosine.
+- latex: \int_a^b f(x)\, dx = F(b) - F(a)
+  around: F is an antiderivative of f.
+  right: The integral of f from a to b is the antiderivative at b minus the antiderivative
+    at a.
+  wrong: The integral of f from a to b is the antiderivative at a minus the antiderivative
+    at b.
+- latex: f'(x) = \lim_{h \to 0} \frac{f(x + h) - f(x)}{h}
+  around: The definition of the derivative.
+  right: The derivative is the limit, as h goes to zero, of the change of f over a step h,
+    divided by h.
+  wrong: The derivative is the limit, as h goes to infinity, of the change of f over a step
+    h, divided by h.
+- latex: \nabla \cdot B = 0
+  around: B is the magnetic field; one of Maxwell's equations.
+  right: The divergence of the magnetic field is zero everywhere.
+  wrong: The curl of the magnetic field is zero everywhere.
+- latex: \nabla \times E = -\frac{\partial B}{\partial t}
+  around: Faraday's law for the electric field E and the magnetic field B.
+  right: The curl of the electric field is minus the rate of change of the magnetic field
+    over time.
+  wrong: The divergence of the electric field is minus the rate of change of the magnetic
+    field over time.
+- latex: E = h \nu
+  around: The energy of a photon of the frequency nu, with h Planck's constant.
+  right: The energy of the photon is Planck's constant times its frequency.
+  wrong: The energy of the photon is Planck's constant times its wavelength.
+- latex: A v = \lambda v
+  around: v is an eigenvector of the matrix A and lambda its eigenvalue.
+  right: Applying the matrix to the eigenvector gives the same vector scaled by the eigenvalue.
+  wrong: Applying the matrix to the eigenvector gives the same vector shifted by adding the
+    eigenvalue.
+- latex: (A B)^T = B^T A^T
+  around: A and B are matrices.
+  right: The transpose of a product is the product of the transposes in reverse order.
+  wrong: The transpose of a product is the product of the transposes in the same order.
+- latex: T(n) = 2 T(n / 2) + O(n)
+  around: The running time of merge sort on n elements.
+  right: The time for n elements is twice the time for half as many, plus work that grows
+    linearly with n.
+  wrong: The time for n elements is twice the time for half as many, plus work that grows
+    with the square of n.
+- latex: F_1 = \frac{2 P R}{P + R}
+  around: P is the precision and R the recall.
+  right: The score is twice the product of precision and recall, divided by their sum.
+  wrong: The score is the sum of precision and recall, divided by two.
+- latex: d(p, q) = \sqrt{\sum_{i} (p_i - q_i)^2}
+  around: The distance between two points p and q.
+  right: The distance is the square root of the sum of the squared differences of the coordinates.
+  wrong: The distance is the sum of the absolute differences of the coordinates.
+- latex: C_n = C_0 (1 + r)^n
+  around: A capital C_0 grows at the yearly interest rate r for n years.
+  right: The capital after n years is the starting capital times one plus the rate, to the
+    power of n.
+  wrong: The capital after n years is the starting capital times one plus n times the rate.
+- latex: \binom{n}{k} = \frac{n!}{k! (n - k)!}
+  around: The number of ways to choose k things out of n.
+  right: The number of choices is n factorial divided by k factorial times the factorial of
+    n minus k.
+  wrong: The number of choices is n factorial divided by k factorial alone.
+- latex: Q = m c \Delta T
+  around: The heat Q that warms a mass m with the specific heat c by the temperature difference
+    Delta T.
+  right: The heat is the mass times the specific heat times the rise in temperature.
+  wrong: The heat is the mass times the specific heat divided by the rise in temperature.
+- latex: X_C = \frac{1}{2 \pi f C}
+  around: The reactance of a capacitor C at the frequency f.
+  right: The reactance is one over two pi times the frequency times the capacitance, so it
+    falls as the frequency rises.
+  wrong: The reactance is one over two pi times the frequency times the capacitance, so it
+    rises as the frequency rises.
+- latex: v = \lambda f
+  around: The speed v of a wave with the wavelength lambda and the frequency f.
+  right: The speed of the wave is its wavelength times its frequency.
+  wrong: The speed of the wave is its wavelength divided by its frequency.
+- latex: D_{KL}(P \| Q) = \sum_x P(x) \log \frac{P(x)}{Q(x)}
+  around: The divergence of the distribution Q from the distribution P.
+  right: The divergence is the sum, weighted by P, of the logarithm of P over Q.
+  wrong: The divergence is the sum, weighted by Q, of the logarithm of P over Q.
+- latex: \hat{\beta} = (X^T X)^{-1} X^T y
+  around: 'Least squares: X holds the inputs, y the observed values.'
+  right: The estimate is the inverse of X transposed times X, times X transposed, times y.
+  wrong: The estimate is X transposed times X, without an inverse, times X transposed, times
+    y.
+- latex: '|a + b| \le |a| + |b|'
+  around: The triangle inequality for two numbers.
+  right: The absolute value of a sum is at most the sum of the absolute values.
+  wrong: The absolute value of a sum is at least the sum of the absolute values.
+- latex: PV = \frac{F}{(1 + r)^t}
+  around: The present value of a payment F due in t years at the rate r.
+  right: The present value is the future payment divided by one plus the rate, to the power
+    of the years.
+  wrong: The present value is the future payment multiplied by one plus the rate, to the power
+    of the years.
+- latex: R_0 = \frac{\beta}{\gamma}
+  around: In the SIR model beta is the infection rate and gamma the recovery rate.
+  right: The basic reproduction number is the infection rate divided by the recovery rate.
+  wrong: The basic reproduction number is the recovery rate divided by the infection rate.

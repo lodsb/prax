@@ -2020,7 +2020,7 @@ block and a role under `run:` (`swap: auto`), then run it on a copy of
 the store:
 
     PRAX_DATA_DIR=~/prax-copy PRAX_CONFIG=~/prax-data/prax.yaml \
-        prax bench server-new                       # every suite
+        prax bench server-new                       # all but the background jobs
     ... prax bench server-new --suite dates titles  # some
     ... prax bench server-new --against none        # no comparison
 
@@ -2058,6 +2058,47 @@ holds the library's text, so keep it out of a public repository. Without
 a library of your own, `scripts/make_facts.py graphrag` builds a store and
 a set from the public GraphRAG-Bench. The scores are not comparable with
 the published ones, which other prompts and a paid model marked.
+
+**The background jobs** (`prax.bench.background`) are nine more suites,
+asked for by one name:
+
+    ... prax bench server-new --suite background --marker server-q4
+
+| suite | step | asks | right is |
+|---|---|---|---|
+| `pairs` | `adjudicate` | the pairs of names a person decided, up to 1,000 | settled at 0.95 as the person decided, by the model's own Platt fit over five folds |
+| `worlddates` | `worlddates` | 250 documents with a dated sentence | a dated sentence with a kept fact that it states (judged) |
+| `names` | `vocabulary` | 218 names that come with prax (`bench/sets/names.yaml`) | one of the accepted names |
+| `translate` | `summaries` | 100 summaries in another language | complete, nothing added or changed (judged) |
+| `sections` | `sections` | 3 sections of 60 documents each | the share of 4 points a section makes that its summary states (judged); the figures give the sentences the section states (`held up`) |
+| `regions` | `communities` | 80 regions of the graph | the judge picks the region's documents out of four lists by its text |
+| `types` | `typing` | 5 facts of 60 documents each | both ends typed as the reader `extract.yaml` names did |
+| `formulas` | `formulas` | an equation of 100 documents each | the reading follows from the equation and its text (judged) |
+| `transcripts` | `polish` | 80 English passages without punctuation and capitals, with fillers | F1 of the sentence ends, 0 for an answer the step refuses |
+
+`--jobs N` asks N items of each. A run without `--suite` leaves these out.
+Their judge is `--marker`, a model that is not measured, and most often it is
+the model the other suites compare with.
+
+The judge first answers a control: cases known to be true or false. It has to
+find 80% of the true ones and may take 15% of the false ones for true, on
+the half of the cases its threshold was not set on, at least 20 of them. If
+it fails, the suite gives no score, the report says why, and the answers are
+kept in `bench/<stamp>-unmarked.json` for `--mark` with another judge.
+`regions` has no control: a judge that guesses gives every model about a
+quarter there.
+
+`pairs` and `regions` show names from the graph that may stand in a
+personal document, so a paid or hosted model is not asked them, with
+`--allow-paid` either. If something other than a person decided pairs under
+the name `human`, list one entity of each under `without:` in `pairs.yaml`
+beside the other sets. The control of `worlddates` is made of the dated
+facts the library holds (`world-dates`), so a library without them has no
+score there. No questions are kept aside for these suites: `--confirm` skips
+them.
+
+Read `sections` together with `held up`: a summary that states more may
+also make more up.
 
 `PRAX_CONFIG` names the live prax.yaml, so the bench sees the host's
 models and roles while it reads the copy. It refuses the live data

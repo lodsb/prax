@@ -52,9 +52,38 @@ _QUOTE = {"stands": "right", "not there": "wrong", "number": "wrong",
           "no quote": "none", "short": "none", "failed": "failed"}  # fmt: skip
 
 
+# the suites of ``bench.background`` whose items have several parts:
+# (what the item got, out of what)
+_PARTS = {"worlddates": ("dated", "sentences"), "sections": ("stated", "points"),
+          "types": ("typed", "facts")}  # fmt: skip
+_YES_NO = ("names", "translate", "regions", "formulas")
+MET = 0.8  # the F1 from which a transcript's sentences count as right
+
+
+def _part(suite: str, item: dict[str, Any]) -> tuple[float, float, str] | None:
+    got, of = _PARTS[suite]
+    total = float(item.get(of) or 0)
+    if not total:
+        return None  # nothing to be right about
+    if item.get("error"):
+        return (0.0, total, "failed")
+    earned = float(item.get(got) or 0)
+    if earned:
+        kind = "right"
+    elif suite == "worlddates":  # kept facts, and none its sentence states
+        kind = "wrong" if item.get("kept") else "none"
+    elif suite == "sections":
+        kind = "other" if item.get("sentences") else "none"
+    else:
+        kind = "wrong" if item.get("answered") else "none"
+    return (earned, total, kind)
+
+
 def outcome(suite: str, item: dict[str, Any]) -> tuple[float, float, str] | None:
     """What an item earned, out of how much, and its kind (``KINDS``); None
     for a suite a person grades and an answer nobody marked."""
+    if suite in _PARTS:
+        return _part(suite, item)
     if item.get("error"):
         return (0.0, float(item.get("reference", 1)), "failed")
     if suite == "dates":
@@ -63,7 +92,7 @@ def outcome(suite: str, item: dict[str, Any]) -> tuple[float, float, str] | None
             "none" if not date else
             "right" if date[:4] == item["gold"][:4] else "wrong"
         )  # fmt: skip
-    elif suite == "titles":
+    elif suite == "titles" or suite in _YES_NO:
         kind = {True: "right", False: "wrong"}.get(item.get("right", ""), "none")
     elif suite == "extract":
         said = "other" if item["triples"] else "none"
@@ -72,6 +101,13 @@ def outcome(suite: str, item: dict[str, Any]) -> tuple[float, float, str] | None
     elif suite == "ask":
         silent = item.get("cites") == 0
         kind = "right" if item["match"] else "none" if silent else "other"
+    elif suite == "pairs":
+        kind = item["settled"]
+    elif suite == "transcripts":
+        met = item.get("f1")
+        if met is None:
+            return (0.0, 1.0, "none")
+        return (float(met), 1.0, "right" if met >= MET else "other")
     elif suite == "quote":
         kind = _QUOTE[item["quote"]]
     elif suite == "again":
@@ -117,7 +153,7 @@ def key(suite: str, item: dict[str, Any]) -> Hashable:
     both have a question 0) or the document."""
     if suite == "ask":
         return (item.get("set", ""), item["q"])
-    at: int = item["q"] if "q" in item else item["doc"]
+    at: Hashable = item["q"] if "q" in item else item["doc"]
     return at
 
 

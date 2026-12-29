@@ -1,0 +1,227 @@
+# Names for the suite `names` (prax.bench.background), written from general
+# knowledge: nothing of any library is in them. A line is
+# `name | type | accepted; accepted`.
+#   into_english: a name as a German or French text prints it
+#   english: English names, which are to stay as they are
+#   into_german: English names, asked for the word a German reader uses
+into_english: |
+  Mehl | ingredient | flour; wheat flour
+  Zwiebel | ingredient | onion
+  Knoblauchzehe | ingredient | garlic clove; clove of garlic
+  Sauerrahm | ingredient | sour cream
+  Hefe | ingredient | yeast
+  Backpulver | ingredient | baking powder
+  Natron | ingredient | baking soda; bicarbonate of soda; sodium bicarbonate
+  Puderzucker | ingredient | powdered sugar; icing sugar; confectioners' sugar; confectioner's sugar
+  Speisestärke | ingredient | cornstarch; corn starch; starch; cornflour; edible starch; food starch
+  Petersilie | ingredient | parsley
+  Schnittlauch | ingredient | chives; chive
+  Lorbeerblatt | ingredient | bay leaf
+  Kreuzkümmel | ingredient | cumin
+  Kümmel | ingredient | caraway; caraway seed
+  Muskatnuss | ingredient | nutmeg
+  Zimt | ingredient | cinnamon
+  Rosenkohl | ingredient | brussels sprout; brussels sprouts
+  Kohlrabi | ingredient | kohlrabi
+  Blumenkohl | ingredient | cauliflower
+  Feldsalat | ingredient | lamb's lettuce; corn salad; mâche; mache
+  Pfifferling | ingredient | chanterelle
+  Steinpilz | ingredient | porcini; porcini mushroom; cep; penny bun
+  Rinderbrühe | ingredient | beef broth; beef stock
+  Eigelb | ingredient | egg yolk
+  Eischnee | ingredient | beaten egg white; beaten egg whites; whipped egg white; whipped egg whites; stiffly beaten egg white; stiffly beaten egg whites; meringue
+  Mürbeteig | ingredient | shortcrust pastry; shortcrust; shortcrust dough; short pastry
+  Blätterteig | ingredient | puff pastry
+  Buttermilch | ingredient | buttermilk
+  Walnuss | ingredient | walnut
+  Haselnuss | ingredient | hazelnut
+  Pfannkuchen | dish | pancake
+  Kartoffelpuffer | dish | potato pancake; potato fritter
+  Eintopf | dish | stew; one-pot stew; one-pot dish
+  Rührei | dish | scrambled eggs; scrambled egg
+  Speicherverwaltung | concept | memory management
+  Betriebssystem | concept | operating system
+  Warteschlange | concept | queue
+  Zeiger | concept | pointer
+  Datenbankabfrage | concept | database query
+  Verschlüsselung | concept | encryption
+  Prüfsumme | concept | checksum
+  Übersetzer | concept | compiler; translator
+  Sortierverfahren | method | sorting algorithm; sorting method
+  Suchbaum | concept | search tree
+  Kellerautomat | concept | pushdown automaton
+  Endlicher Automat | concept | finite automaton; finite-state machine; finite state machine; finite-state automaton; finite state automaton
+  Gauß-Elimination | method | gaussian elimination; gauss elimination
+  Büchi-Automat | concept | büchi automaton; buchi automaton
+  Turingmaschine | concept | turing machine
+  Eigenwert | concept | eigenvalue
+  Ableitung | concept | derivative
+  Grenzwert | concept | limit
+  Wahrscheinlichkeitsverteilung | concept | probability distribution
+  Zufallsvariable | concept | random variable
+  Mittelwert | concept | mean; average
+  Standardabweichung | concept | standard deviation
+  Neuronales Netz | method | neural network
+  Maschinelles Lernen | method | machine learning
+  Überanpassung | concept | overfitting
+  Gradientenabstieg | method | gradient descent
+  Entscheidungsbaum | method | decision tree
+  Merkmal | concept | feature; characteristic
+  Fourier-Reihe | concept | fourier series
+  Faltung | concept | convolution
+  Abtastrate | concept | sampling rate; sample rate
+  Tiefpassfilter | concept | low-pass filter; lowpass filter; low pass filter
+  Hüllkurve | concept | envelope
+  Rauschen | concept | noise
+  Klangfarbe | concept | timbre; tone color; tone colour
+  Tonleiter | concept | scale; musical scale
+  Tonart | concept | key; musical key
+  Takt | concept | measure; bar; time; beat
+  Notenschlüssel | concept | clef
+  Kontrapunkt | concept | counterpoint
+  Oberton | concept | overtone
+  Schwebung | concept | beat; beating; beat phenomenon; beats
+  Lautsprecher | device | loudspeaker; speaker
+  Kopfhörer | device | headphones; headphone
+  Verstärker | device | amplifier
+  Mischpult | device | mixing console; mixer; mixing desk; audio mixer
+  Widerstand | component | resistor; resistance
+  Kondensator | component | capacitor
+  Spule | component | coil; inductor
+  Transformator | component | transformer
+  Leiterplatte | component | printed circuit board; circuit board; pcb
+  Lötkolben | tool | soldering iron
+  Gleichrichter | component | rectifier
+  Netzteil | component | power supply; power supply unit
+  Schaltplan | concept | circuit diagram; schematic; wiring diagram; schematic diagram
+  Spannungsteiler | concept | voltage divider
+  Wechselstrom | concept | alternating current
+  Gleichstrom | concept | direct current
+  Säge | tool | saw
+  Stichsäge | tool | jigsaw; jig saw
+  Schraubendreher | tool | screwdriver
+  Akkuschrauber | tool | cordless screwdriver; cordless drill; cordless drill driver; cordless drill/driver
+  Schraubzwinge | tool | clamp; screw clamp; f-clamp; bar clamp; c-clamp
+  Hobel | tool | plane; hand plane
+  Schleifpapier | material | sandpaper; abrasive paper
+  Sperrholz | material | plywood
+  Holzleim | material | wood glue
+  Leinöl | material | linseed oil; flaxseed oil
+  Lack | material | varnish; lacquer; paint
+  Nussbaum | material | walnut; walnut tree; walnut wood
+  Eiche | material | oak
+  Dübel | material | dowel; wall plug; anchor; wall anchor
+  Schwalbenschwanzverbindung | method | dovetail joint; dovetail
+  Gesellschaftsvertrag | concept | social contract
+  Klassenkampf | concept | class struggle; class conflict
+  Entfremdung | concept | alienation
+  Aufklärung | concept | enlightenment; the enlightenment
+  Grundgesetz | concept | basic law; basic law for the federal republic of germany; grundgesetz
+  Gewaltenteilung | concept | separation of powers
+  Öffentlichkeit | concept | public sphere; public; the public
+  Arbeitsteilung | concept | division of labour; division of labor
+  Mehrwert | concept | surplus value; added value
+  Erkenntnistheorie | concept | epistemology; theory of knowledge
+  Weltanschauung | concept | worldview; weltanschauung; world view
+  Nachhaltigkeit | concept | sustainability
+  Klimawandel | concept | climate change
+  Kreislaufwirtschaft | concept | circular economy
+  Genossenschaft | concept | cooperative; co-operative
+  Allgemeinwohl | concept | common good; public good; general welfare; public interest
+  farine | ingredient | flour
+  beurre | ingredient | butter
+  crème fraîche | ingredient | crème fraîche; creme fraiche
+  apprentissage automatique | method | machine learning
+  système d'exploitation | concept | operating system
+english: |
+  extendible hashing | method
+  sous vide | method
+  backpropagation | method
+  Kalman filter | method
+  umami | concept
+  risotto | dish
+  dithering | method
+  granular synthesis | method
+  garbage collection | method
+  mutual information | concept
+  ring modulation | method
+  box joint | method
+  lazy evaluation | method
+  spectral clustering | method
+  Markov chain | concept
+  binary heap | concept
+  phase vocoder | method
+  sourdough starter | ingredient
+  gochujang | ingredient
+  tahini | ingredient
+  bokeh | concept
+  Bayesian inference | method
+  crosstalk | concept
+  wavetable synthesis | method
+  hysteresis | concept
+  cognitive dissonance | concept
+  kerf | concept
+  mise en place | method
+  Zipf's law | concept
+  flux capacitor | component
+into_german: |
+  flour | ingredient | Mehl; Weizenmehl
+  garlic | ingredient | Knoblauch
+  chickpea | ingredient | Kichererbse
+  cucumber | ingredient | Gurke; Salatgurke
+  carrot | ingredient | Karotte; Möhre; Mohrrübe
+  lentil | ingredient | Linse
+  ginger | ingredient | Ingwer
+  coriander | ingredient | Koriander
+  vinegar | ingredient | Essig
+  cream | ingredient | Sahne; Rahm
+  minced meat | ingredient | Hackfleisch; Gehacktes
+  bell pepper | ingredient | Paprika; Paprikaschote; Gemüsepaprika
+  breadcrumbs | ingredient | Semmelbrösel; Paniermehl
+  pumpkin | ingredient | Kürbis
+  dumpling | dish | Knödel; Kloß; Teigtasche
+  apple pie | dish | Apfelkuchen; gedeckter Apfelkuchen; Apfelpastete
+  memory management | concept | Speicherverwaltung
+  sorting algorithm | method | Sortieralgorithmus; Sortierverfahren
+  encryption | concept | Verschlüsselung
+  operating system | concept | Betriebssystem
+  probability | concept | Wahrscheinlichkeit
+  random variable | concept | Zufallsvariable; Zufallsgröße
+  neural network | method | neuronales Netz; neuronales Netzwerk; künstliches neuronales Netz
+  machine learning | method | maschinelles Lernen; Maschinenlernen
+  eigenvector | concept | Eigenvektor
+  derivative | concept | Ableitung
+  matrix multiplication | method | Matrixmultiplikation; Matrizenmultiplikation
+  shortest path | concept | kürzester Pfad; kürzester Weg
+  decision tree | method | Entscheidungsbaum
+  linear regression | method | lineare Regression
+  noise | concept | Rauschen; Lärm
+  reverberation | concept | Nachhall; Hall; Raumhall
+  sampling rate | concept | Abtastrate; Samplingrate; Abtastfrequenz
+  scale | concept | Tonleiter; Skala; Maßstab
+  chord | concept | Akkord
+  counterpoint | concept | Kontrapunkt
+  timbre | concept | Klangfarbe; Timbre
+  amplifier | device | Verstärker
+  loudspeaker | device | Lautsprecher
+  resistor | component | Widerstand
+  capacitor | component | Kondensator
+  power supply | component | Netzteil; Stromversorgung; Spannungsversorgung
+  circuit board | component | Leiterplatte; Platine
+  soldering | method | Löten
+  plywood | material | Sperrholz
+  sandpaper | material | Schleifpapier; Sandpapier; Schmirgelpapier
+  screwdriver | tool | Schraubendreher; Schraubenzieher
+  hammer | tool | Hammer
+  wood glue | material | Holzleim
+  chisel | tool | Stechbeitel; Stemmeisen; Meißel; Beitel
+  alienation | concept | Entfremdung
+  social contract | concept | Gesellschaftsvertrag; Sozialvertrag
+  public sphere | concept | Öffentlichkeit
+  class struggle | concept | Klassenkampf
+  sustainability | concept | Nachhaltigkeit
+  climate change | concept | Klimawandel
+  epistemology | concept | Erkenntnistheorie; Epistemologie
+  justice | concept | Gerechtigkeit
+  separation of powers | concept | Gewaltenteilung
+  common good | concept | Gemeinwohl; Allgemeinwohl

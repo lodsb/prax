@@ -1500,3 +1500,56 @@ def recorded_documents(con: sqlite3.Connection) -> list[dict[str, Any]]:
         f" AND NOT {personal_sql('d')} ORDER BY d.id"
     ).fetchall()
     return [dict(r) for r in rows]
+
+
+@_reading
+def documents_holding(
+    con: sqlite3.Connection, *, meta: str = "", kind: str = ""
+) -> list[int]:
+    """The open, live documents with a text that have a value at the JSON
+    path ``meta`` of their meta, or a chunk of ``kind`` (``prax bench``, what
+    its background jobs are drawn from). Personal documents are never in it."""
+    sql = f"SELECT d.id FROM documents d WHERE d.text_hash IS NOT NULL AND {live('d')}"
+    sql += f" AND NOT {personal_sql('d')}"
+    args = []
+    if meta:
+        sql += " AND json_type(d.meta, ?) IS NOT NULL"
+        args.append(meta)
+    if kind:
+        sql += " AND EXISTS (SELECT 1 FROM chunks c WHERE c.doc_id = d.id"
+        sql += " AND c.kind = ?)"
+        args.append(kind)
+    return [int(r[0]) for r in con.execute(sql + " ORDER BY d.id", args)]
+
+
+@_reading
+def summaries_not_in(con: sqlite3.Connection, lang: str) -> list[dict[str, Any]]:
+    """The summaries the open, live documents hold in another language than
+    ``lang``: ``doc``, ``title``, ``lang``, ``text`` (``prax bench``, the
+    translations). Personal documents are never in it."""
+    rows = con.execute(
+        "SELECT d.id AS doc, COALESCE(d.title, '') AS title, s.key AS lang,"
+        " s.value AS text FROM documents d, json_each(d.meta, '$.summaries') s"
+        f" WHERE s.type = 'text' AND s.key <> ? AND {live('d')}"
+        f" AND NOT {personal_sql('d')} ORDER BY d.id, s.key",
+        (lang,),
+    )
+    return [dict(r) for r in rows]
+
+
+@_reading
+def passages_in(
+    con: sqlite3.Connection, lang: str, shortest: int, longest: int
+) -> list[dict[str, Any]]:
+    """The ``text`` chunks of the open, live documents in ``lang`` whose
+    length lies between the two: ``chunk``, ``doc``, ``text`` (``prax bench``,
+    the transcripts). Personal documents are never in it."""
+    rows = con.execute(
+        "SELECT c.id AS chunk, c.doc_id AS doc, c.text FROM chunks c"
+        " JOIN documents d ON d.id = c.doc_id WHERE c.kind = 'text'"
+        " AND length(c.text) BETWEEN ? AND ?"
+        f" AND json_extract(d.meta, '$.lang') = ? AND {live('d')}"
+        f" AND NOT {personal_sql('d')} ORDER BY c.id",
+        (shortest, longest, lang),
+    )
+    return [dict(r) for r in rows]

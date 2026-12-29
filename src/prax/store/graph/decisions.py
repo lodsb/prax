@@ -111,6 +111,19 @@ def scored_pairs(con: sqlite3.Connection) -> set[tuple[int, int]]:
 
 
 @_reading
+def pairs_decided(con: sqlite3.Connection) -> list[dict[str, Any]]:
+    """The candidate pairs a person decided, with both names as they are now
+    and whether they are the same (``prax bench``, the pairs)."""
+    rows = con.execute(
+        "SELECT c.a, c.b, c.type, c.decided, ea.name AS name_a, eb.name AS name_b"
+        " FROM entity_candidates c JOIN entities ea ON ea.id = c.a"
+        " JOIN entities eb ON eb.id = c.b WHERE c.decided_by = 'human'"
+        " ORDER BY c.a, c.b"
+    )
+    return [{**dict(r), "same": r["decided"] == "same"} for r in rows]
+
+
+@_reading
 def resolution_stamp(con: sqlite3.Connection) -> tuple[Any, ...]:
     """What a resolution plan reads, as a value that moves when it does: the
     undecided pairs, the unmerged entities and the newest entity and label

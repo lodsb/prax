@@ -223,15 +223,31 @@ def community(
     r = con.execute("SELECT * FROM communities WHERE id = ?", (cid,)).fetchone()
     if r is None:
         return None
+    # the members under every name merged into them, then their edges by
+    # index, then the documents by id: CROSS JOIN keeps that order. As one
+    # join it read every entity and edge for three members (1.2 s a region,
+    # hrnkste, 2026-12-29; 20 ms so)
     docs = con.execute(
         f"""
-        SELECT d.id, d.title, COUNT(DISTINCT m.entity_id) AS named
-        FROM entity_communities m
-        JOIN entities e0 ON COALESCE(e0.canonical_id, e0.id) = m.entity_id
-        JOIN edges x ON (x.src = e0.id OR x.dst = e0.id) AND x.valid_to IS NULL
-        JOIN documents d ON d.id = x.source_doc
-        WHERE m.community_id = ? AND {live("d")}
-        GROUP BY d.id ORDER BY named DESC, d.id LIMIT ?
+        WITH held(member, id) AS MATERIALIZED (
+            SELECT m.entity_id, e.id FROM entity_communities m
+            JOIN entities e ON e.id = m.entity_id AND e.canonical_id IS NULL
+            WHERE m.community_id = ?1
+            UNION ALL
+            SELECT m.entity_id, e.id FROM entity_communities m
+            JOIN entities e ON e.canonical_id = m.entity_id
+            WHERE m.community_id = ?1
+        ), stated(member, doc) AS (
+            SELECT h.member, x.source_doc FROM held h
+            CROSS JOIN edges x ON x.src = h.id WHERE x.valid_to IS NULL
+            UNION
+            SELECT h.member, x.source_doc FROM held h
+            CROSS JOIN edges x ON x.dst = h.id WHERE x.valid_to IS NULL
+        )
+        SELECT d.id, d.title, COUNT(*) AS named
+        FROM stated s CROSS JOIN documents d ON d.id = s.doc
+        WHERE {live("d")}
+        GROUP BY d.id ORDER BY named DESC, d.id LIMIT ?2
         """,
         (cid, max(1, min(documents, 50))),
     ).fetchall()

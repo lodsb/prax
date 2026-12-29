@@ -403,3 +403,31 @@ def test_a_dissolved_region_does_not_lend_its_id(con: sqlite3.Connection) -> Non
     last = {int(r[0]) for r in con.execute("SELECT id FROM communities")}
     assert not (last - before - after) & (before | after)
     assert len(last - before - after) == 2
+
+
+def test_a_document_counts_a_member_once_under_any_name(
+    con: sqlite3.Connection,
+) -> None:
+    """The documents of a region: one that names a member by a name merged
+    into it counts, and naming it twice, at either end, counts once."""
+    docs = []
+    for i in range(2):
+        text = f"Tape and valve, number {i}."
+        d = store.register(con, text.encode(), mime="text/plain", title=f"D{i}")
+        docs.append(d["doc_id"])
+    link = [("tape", "valve", 0), ("valve", "tape loop", 0), ("tapes", "echo", 1)]
+    for src, dst, at in link:
+        edge = store.Edge(src, "method", "uses", dst, "method")
+        store.link(con, edge, source_doc=docs[at])
+    tape, valve, tapes = (
+        store._entity_id(con, n, "method") for n in ("tape", "valve", "tapes")
+    )
+    con.execute("UPDATE entities SET canonical_id = ? WHERE id = ?", (tape, tapes))
+    con.commit()
+    one = frozenset([tape, valve])
+    store.replace_communities(con, [one], [(0, one)], {}, run="r1")
+    [r] = store.list_communities(con, level=0)
+    got = store.community(con, r["id"])
+    assert got is not None
+    named = {d["id"]: d["named"] for d in got["documents"]}
+    assert named == {docs[0]: 2, docs[1]: 1}

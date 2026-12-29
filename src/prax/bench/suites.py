@@ -18,7 +18,8 @@ atics  resistor in (circuits)               readings side by side, for a person
 ====== ==================================== ====================================
 
 ``bench.facts`` has the suites of what a model does with the library's text
-(reads, quote, again).
+(reads, quote, again), ``bench.background`` those of the steps that run in
+the background.
 
 The documents are drawn with a fixed seed, the same for every model, and
 never a personal one (``store.recorded_documents``, ``pictured_figures``);
@@ -64,6 +65,7 @@ class Options:
     marker: str | None = None  # the model that marks answers; none of those measured
     repeat: int = 1  # how often each model runs each suite (``stats``)
     confirm: str = ""  # what the questions kept aside are used for (``aside``)
+    jobs: int | None = None  # items a background job, else ``background.SIZES``
 
 
 @dataclass
@@ -76,6 +78,15 @@ class Pending:
     expected: str
     source: str
     answer: str
+
+
+@dataclass
+class Judged:
+    """An answer that waits for the judge (``bench.judging``): what it is to
+    be shown, by name, and the item its verdict goes to."""
+
+    item: dict[str, Any]
+    parts: dict[str, Any]
 
 
 @dataclass
@@ -93,6 +104,12 @@ class Score:
     run: int = 0  # which of ``Options.repeat``
     # answers to mark once every model has answered; never written to a file
     pending: list[Pending] = field(default_factory=list)
+    judged: list[Judged] = field(default_factory=list)
+    controls: list[dict[str, Any]] = field(default_factory=list)  # for the judge
+
+    @property
+    def waiting(self) -> int:
+        return len(self.pending) + len(self.judged)
 
     @property
     def value(self) -> float:

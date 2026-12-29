@@ -20,7 +20,8 @@ is printed and kept with the per-item results in ``bench/`` beside that
 prax.yaml (``<stamp>.md`` and ``<stamp>.json``): document ids and scores,
 never a title. ``--compare FILE...`` reads kept runs as one: parts of a
 comparison run apart, or the same questions asked again. ``--confirm WHY``
-asks the questions kept aside instead (``prax.bench.aside``).
+asks the questions kept aside instead (``prax.bench.aside``). ``--suite
+background`` stands for the nine jobs of ``prax.bench.background``.
 """
 
 from __future__ import annotations
@@ -34,11 +35,26 @@ from pathlib import Path
 from typing import Any
 
 from prax import config, models, store
-from prax.bench import aside, card, facts, stats
+from prax.bench import aside, background, card, facts, judging, stats
 from prax.bench import suites as steps
-from prax.bench.suites import Options, Pending, Score, Skipped
+from prax.bench.suites import Judged, Options, Pending, Score, Skipped
 
-SUITES = {**steps.SUITES, **facts.SUITES}
+SUITES = {**steps.SUITES, **facts.SUITES, **background.SUITES}
+# several suites by one name. ``background`` has to be asked for: its judge
+# is most often the model the other suites compare with, and none marks itself
+GROUPS = {"background": list(background.SUITES)}
+ORDINARY = [name for name in SUITES if name not in background.SUITES]
+
+
+def chosen(names: list[str] | None) -> list[str]:
+    """The suites the names stand for, each once: ``ORDINARY`` for none."""
+    if not names:
+        return list(ORDINARY)
+    unknown = [n for n in names if n not in SUITES and n not in GROUPS]
+    if unknown:
+        known = ", ".join([*SUITES, *GROUPS])
+        raise ValueError(f"no suite {', '.join(unknown)}: {known}")
+    return list(dict.fromkeys(s for n in names for s in GROUPS.get(n, [n])))
 
 
 def baselines(suites: list[str], against: str) -> dict[str, str | None]:
@@ -78,10 +94,7 @@ def bench(
 ) -> dict[str, Any]:
     """Run the plan; the results by suite and model, and what was skipped."""
     o = aside.opened(options or Options())
-    suites = suites or list(SUITES)
-    unknown = [s for s in suites if s not in SUITES]
-    if unknown:
-        raise ValueError(f"no suite {', '.join(unknown)}: {', '.join(SUITES)}")
+    suites = chosen(suites)
     here = config.data_dir().resolve()
     if here == card.host_dir().resolve():
         raise ValueError(
@@ -169,24 +182,30 @@ def _mark(
     allow_paid: bool,
     say: Callable[[str], None],
 ) -> list[Score]:
-    """The answers that wait for a mark, marked. Those of a marker that
-    does not come up or goes away leave ``scores`` and are returned, for
-    ``save`` to keep: a run's answers cost hours."""
-    waiting = [s for s in scores if s.pending]
+    """The answers that wait for a mark or a judge, marked. Those of a marker
+    that does not come up, goes away or fails its control leave
+    ``scores`` and are returned, for ``save`` to keep: a run's answers cost
+    hours."""
+    waiting = [s for s in scores if s.waiting]
     if not waiting or not marker:
         return []
-    say(f"{marker}: marks {sum(len(s.pending) for s in waiting)} answers")
+    say(f"{marker}: marks {sum(s.waiting for s in waiting)} answers")
+    why: dict[str, str] = {}
     try:
         with card.hold(marker, allow_paid=allow_paid, say=say) as spec:
-            facts.mark(waiting, spec)
+            facts.mark([s for s in waiting if s.pending], spec)
+            why = judging.judge([s for s in waiting if s.judged], spec)
+            gone = ""
     except (card.CardError, models.ServerNotReady) as exc:
         say(f"{marker}: {exc}")
-        left = [s for s in waiting if s.pending]
-        for s in left:
-            scores.remove(s)
-            skipped[f"{s.suite} of {s.model}"] = f"not marked: {exc}"
-        return left
-    return []
+        gone = str(exc)
+    left = [s for s in waiting if s.waiting]
+    for s in left:
+        # by identity: two empty scores of a repeated suite are equal
+        del scores[next(i for i, x in enumerate(scores) if x is s)]
+        reason = why.get(s.suite, gone)
+        skipped[f"{s.suite} of {s.model}"] = f"not marked: {reason}"
+    return left
 
 
 def mark_kept(
@@ -422,8 +441,11 @@ def unmarked_file(report: Path) -> Path:
 
 def _read(row: dict[str, Any]) -> Score:
     """A score as ``save`` wrote it, its waiting answers on its items again."""
-    s = Score(**{**row, "pending": []})
-    items = {i["q"]: i for i in s.items}
+    s = Score(**{**row, "pending": [], "judged": []})
+    items = {i["q"]: i for i in s.items if "q" in i}
+    s.judged = [
+        Judged(items[a["item"]["q"]], a["parts"]) for a in row.get("judged") or []
+    ]
     s.pending = [
         Pending(**{**p, "item": items[p["item"]["q"]]}) for p in row["pending"]
     ]
@@ -432,5 +454,6 @@ def _read(row: dict[str, Any]) -> Score:
 
 def _kept(s: Score) -> dict[str, Any]:
     kept = asdict(s)
-    kept.pop("pending")  # the library's text
+    for text in ("pending", "judged", "controls"):  # the library's
+        kept.pop(text)
     return kept
