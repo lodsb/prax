@@ -1305,23 +1305,29 @@ before trusting a result.
 ### Reading notation
 
 The music pack's `notation` step reads a figure of music notation into
-MusicXML. homr reads it, and Audiveris reads it a second time; how far the
-two agree is the reading's confidence. Only figures whose reading names
-notation are read (the pack lexicon's `notation_words`). Both readers run
-on the worker's CPU: homr about 4 s a figure, Audiveris about 13 s
-(`docs/eval/omr-pilot-2026-12-11.md`). Each needs an environment of its
-own:
+MusicXML. homr reads it. copisteria reads the figures homr finds no staff
+on, and reads the others a second time; how far the two agree is kept.
+Audiveris can be the second reader on a host without copisteria, but its own
+notes are not used. Only figures whose reading names notation are read (the
+pack lexicon's `notation_words`). The readers run on the worker's CPU: homr
+about 4 s a figure, copisteria 12 s, Audiveris 13 s. Each needs an
+environment of its own:
 
     python3.12 -m venv ~/tools/omr/.venv
     ~/tools/omr/.venv/bin/pip install homr==1.0.*
-    # Audiveris 5.11: unpack its .deb into ~/tools/audiveris (it needs Java)
+    # copisteria (Apache 2.0, https://github.com/kobimusic/copisteria), with
+    # the weights its README names:
+    git clone https://github.com/kobimusic/copisteria ~/tools/copisteria/src
+    python3.12 -m venv ~/tools/copisteria/.venv
+    ~/tools/copisteria/.venv/bin/pip install -e ~/tools/copisteria/src
 
 Then, in `prax.yaml`:
 
     packs: [maths, music]
     music:
       homr: /home/<you>/tools/omr/.venv/bin/homr
-      audiveris: /home/<you>/tools/audiveris/root/opt/audiveris/bin/Audiveris
+      copisteria: /home/<you>/tools/copisteria/.venv/bin/python -m copisteria.pipeline
+      # audiveris: only on a host without copisteria
       timeout_s: 300
 
 Then restart the door and the worker: `prax up --restart door`, then
@@ -1331,12 +1337,16 @@ code refuses the `music:` section itself. If the door does not come back,
 that on its own.
 
 - **What is kept.** A figure's reading is its chunk's `data.notation`:
-  the MusicXML's digest in the archive (`xml`), how many notes its top
-  line has, and `agree`, 0 to 1. Audiveris is optional: without it there
-  is no `agree`.
-- **A figure homr cannot read** keeps `failed` and is not asked for
-  again. Only the figure's own fault fails it: homr saying it found no
-  staff, or a reading that crashes on that figure. A fault of homr or the
+  the MusicXML's digest in the archive (`xml`), who read it (`reader`), how
+  many notes its top line has, and `agree`, 0 to 1, with the reader that
+  agreed (`second`). Without a second reader there is no `agree`.
+- **What copisteria may add.** Its reading stands in for homr's only when it
+  found a treble, bass or C clef. It takes a line without one for a treble
+  staff, and a drum pattern would be found as a melody.
+- **A white-on-black figure** is turned before it is read.
+- **A figure no reader can read** keeps `failed` and is not asked for
+  again. Only the figure's own fault fails it: no staff found, or a reading
+  that crashes on that figure. A fault of a reader or the
   machine (a crash, a timeout, a figure not fetched) is tried again, three
   times at most; a batch whose every figure meets one marks nothing and
   stops the worker, so a broken homr fails no figure.
@@ -1347,8 +1357,10 @@ that on its own.
         -H 'Content-Type: application/json' \
         -d '{"failed": "homr found no staff"}' http://localhost:8000/notation/retry
 
-  It answers how many it queued. Before 2026-12-13, any fault of homr was
-  marked "homr found no staff".
+  It answers how many it queued. Do this once after naming copisteria: those
+  words mark a figure only homr was asked about. One both readers gave up on
+  says "no staff with pitches, by homr or copisteria". Before 2026-12-13, any
+  fault of homr was marked "homr found no staff".
 - **When it is read again.** Bump `notation.VERSION` and every notation
   figure is read again. A rechunk or a re-read keeps the mark on the
   figure with the same picture. The MusicXML of an unchanged figure lands

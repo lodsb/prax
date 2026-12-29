@@ -1,13 +1,25 @@
 """The ``notation`` step (plan item AZ 2): a figure of music notation read
-into MusicXML by homr, with Audiveris as a second reader whose agreement is
-the reading's confidence.
+into MusicXML by homr, and by copisteria where homr finds no staff. How far
+a second reader agrees with homr is kept beside the reading.
 
-The pilot of 2026-12-11 (``docs/eval/omr-pilot-2026-12-11.md``, graded
-2026-12-12) chose homr. It was usable on 16 of 32 figures. Where Audiveris's
-pitches agreed with it at 0.8 or more, homr was usable on 7 of 9; below
-0.5, on 4 of 12. Audiveris's own notes are rarely usable, so only its
-agreement is kept. Qwen4 was not a candidate. No reader writes a quarter
-tone, so a maqam figure is read in its Western rounding.
+The pilot of 2026-12-11 (``docs/eval/omr-pilot-2026-12-11.md``) chose homr:
+usable on 16 of 32 figures, Audiveris on 3, so of Audiveris only the
+agreement is kept. copisteria on the same figures
+(``docs/eval/copisteria-2026-12-28.md``) was usable on 19, homr on 18, and
+at least one of them on 23. It agreed with homr at 0.8 or more on 17
+(homr usable on 13), Audiveris on 9 (7). So copisteria is the second reader
+where a host names it, and Audiveris where it does not. Neither writes a
+quarter tone as such: a maqam figure is read in its Western rounding.
+
+**Where homr finds no staff** copisteria's reading is kept when it found a
+clef that gives pitches (``PITCHED``). It writes a treble clef where it saw
+none, and a drum pattern or a rhythm line would be indexed as a melody. Of
+30 such figures drawn at random (2026-12-29) 11 showed pitched staves;
+copisteria was usable on 6 or 7 and the clef held back 5 bad readings.
+
+**White on black.** A PDF may hold a figure inverted and turn it as it
+draws the page; the picture taken out of it is then white on black, and homr
+finds no staff. ``positive`` turns a mostly dark picture before it is read.
 
 **Which figures.** The figures whose reading names notation, by the pack
 lexicon's ``notation_words``. The door hands out figure chunks not read at
@@ -15,21 +27,24 @@ lexicon's ``notation_words``. The door hands out figure chunks not read at
 
 **The worker.** It fetches each figure from the door and runs homr on it in
 a child process (``music.homr``, the command of an environment of its own).
-Audiveris runs on the figure scaled 2.5 times on a white A4 page at 300 dpi
-(``music.audiveris``, optional), because it reads a whole page and fails on
-a crop. Both run on the CPU: homr about 4 s a figure, Audiveris about 13 s.
-Four figures are read at once (``at_once``), twice as fast as one by one.
+copisteria (``music.copisteria``, optional) or Audiveris
+(``music.audiveris``, optional) runs on the figure scaled 2.5 times on a
+white A4 page at 300 dpi: Audiveris fails on a crop, copisteria reads a page
+a little better. All run on the CPU: homr about 4 s a figure, copisteria
+12 s, Audiveris 13 s. Four figures are read at once (``at_once``), twice as
+fast as one by one.
 
 **The door.** It files the MusicXML in the archive by its sha256, indexes
 the figure's melody (``tunes``, plan item AZ 3) and keeps the mark as the
 chunk's ``data.notation``:
 - ``v``, ``sha`` (of the figure's ref), ``reader``;
 - ``xml`` (the archive digest), ``notes``;
-- ``agree``: difflib's ratio of the two top lines' pitches, or absent;
+- ``agree``: difflib's ratio of the two top lines' pitches, or absent, and
+  ``second``, the reader that agreed (absent: Audiveris, before 2026-12-29);
 - or ``failed`` with why.
 
 A failed figure keeps its version, so it is not handed out again. Only the
-figure's own fault fails it: homr finding no staff, or a reading that
+figure's own fault fails it: no reader finding a staff, or a reading that
 raises on it. A fault of the reader or the machine (homr ending without
 saying so, a timeout, the figure not fetched: ``Transient``) is a ``tries``
 count on a mark with no version, handed out again, and failed at
@@ -37,7 +52,8 @@ count on a mark with no version, handed out again, and failed at
 marks nothing and
 fails the pass, so a broken homr stops the worker (five passes alike)
 instead of failing the library's figures. Bump ``VERSION`` when the
-readers or how they run change.
+readers or how they run change and what homr has read is to be read again;
+what failed alone is asked again with ``POST /notation/retry``.
 """
 
 from __future__ import annotations
@@ -45,6 +61,7 @@ from __future__ import annotations
 import difflib
 import hashlib
 import io
+import json
 import os
 import subprocess
 import tempfile
@@ -74,7 +91,9 @@ NO_STAFF = ("No staffs found", "No noteheads or clefs found")
 
 
 KEY = "notation"  # a figure's ``data.notation``, made of its ref (the manifest)
-PAGE = (2480, 3508)  # A4 at 300 dpi, what Audiveris reads
+NEITHER = "no staff with pitches, by homr or copisteria"  # a figure's failure
+PITCHED = ("clef_G", "clef_F", "clef_C")  # copisteria's names of signs
+PAGE = (2480, 3508)  # A4 at 300 dpi, what the second readers read
 SCALE = 2.5  # a figure is a crop of a page at screen resolution
 MARGIN = 120
 
@@ -114,6 +133,18 @@ def audiveris() -> list[str] | None:
     return cmd if cmd and Path(cmd[0]).exists() else None
 
 
+def copisteria() -> list[str] | None:
+    """Its command (``<python> -m copisteria.pipeline``), or None on a host
+    that names none. One that is named and not there is a fault: failing
+    the figures it should read would lose them."""
+    cmd = config.command("music.copisteria", "PRAX_MUSIC_COPISTERIA")
+    if cmd and not Path(cmd[0]).exists():
+        raise NotationUnavailable(
+            f"music.copisteria names {cmd[0]}, which does not exist"
+        )
+    return cmd or None
+
+
 def at_once() -> int:
     """How many figures this worker reads at once: ``AT_ONCE``, or half its
     cores where that is fewer (each reading is a JVM and a model)."""
@@ -148,6 +179,28 @@ def read_homr(image: Path, cmd: list[str]) -> str:
         raise RuntimeError("homr found no staff")
     last = [line for line in said.splitlines() if line.strip()][-1:] or [""]
     raise Transient(f"homr ended {done.returncode}: {last[0].strip()}"[:200])
+
+
+def positive(data: bytes) -> bytes:
+    """The picture dark on light: its own bytes when it is, else turned (a
+    mostly dark one) or set on white (one with a transparent ground)."""
+    from PIL import Image, ImageOps
+
+    try:
+        fig: Image.Image = Image.open(io.BytesIO(data))
+        clear = fig.mode in ("RGBA", "LA", "PA") or "transparency" in fig.info
+        if clear:
+            fig = fig.convert("RGBA")
+            fig = Image.alpha_composite(Image.new("RGBA", fig.size, "white"), fig)
+        grey = fig.convert("L")
+    except (OSError, ValueError):  # no picture PIL opens: the reader's to say
+        return data
+    dark = sum(grey.histogram()[:128]) > grey.width * grey.height / 2
+    if not dark and not clear:
+        return data
+    out = io.BytesIO()
+    (ImageOps.invert(grey) if dark else grey).save(out, format="PNG")
+    return out.getvalue()
 
 
 def as_page(data: bytes) -> bytes:
@@ -188,6 +241,37 @@ def read_audiveris(image: Path, cmd: list[str]) -> str | None:
             if names:
                 return z.read(names[0]).decode("utf-8", "replace")
     return None
+
+
+def read_copisteria(image: Path, cmd: list[str]) -> str | None:
+    """copisteria's MusicXML of the figure on a page, or None when it found
+    no clef that gives pitches. It keeps the signs it found beside the page.
+    ``Transient`` when it ends without a word on the figure."""
+    page = image.with_name("copisteria.png")
+    page.write_bytes(as_page(image.read_bytes()))
+    out = image.parent / "cop"
+    try:
+        done = subprocess.run(
+            [*cmd, str(page), "--out", str(out), "--device", "cpu"],
+            cwd=image.parent,
+            capture_output=True,
+            timeout=_timeout(),
+            check=False,
+        )
+    except subprocess.TimeoutExpired as e:
+        raise Transient(f"copisteria took longer than {e.timeout:.0f} s") from e
+    except OSError as e:
+        raise Transient(f"copisteria did not start: {e}") from e
+    signs = next(iter(image.parent.glob(f"{page.stem}.dets_*.json")), None)
+    if done.returncode or signs is None:
+        said = done.stderr.decode("utf-8", "replace").splitlines()
+        last = [line for line in said if line.strip()][-1:] or [""]
+        raise Transient(f"copisteria ended {done.returncode}: {last[0].strip()}"[:200])
+    found = [str(s.get("cls")) for s in json.loads(signs.read_text(encoding="utf-8"))]
+    xml = next(iter(sorted(out.rglob("*.musicxml"))), None)
+    if xml is None or not any(c.startswith(PITCHED) for c in found):
+        return None
+    return xml.read_text(encoding="utf-8")
 
 
 def _pitches(xml: str) -> list[float]:
@@ -235,27 +319,49 @@ def read_one(item: dict[str, Any], data: bytes) -> dict[str, Any]:
     }
     with tempfile.TemporaryDirectory(prefix="prax-notation-") as tmp:
         image = Path(tmp) / "figure.png"
-        image.write_bytes(data)
+        image.write_bytes(positive(data))
+        other = copisteria()
         try:
             xml = read_homr(image, homr())
         except Transient:
             raise
         except RuntimeError as e:
-            return {**mark, "failed": str(e)[:200]}
+            stand_in = read_copisteria(image, other) if other else None
+            if stand_in is None:
+                return {**mark, "failed": NEITHER if other else str(e)[:200]}
+            return {
+                **mark,
+                "reader": "copisteria",
+                "xml": stand_in,
+                "notes": _notes(stand_in),
+            }
+        mark.update(xml=xml, notes=_notes(xml))
         try:
-            notes = len(_pitches(xml))
-        except Exception:  # noqa: BLE001 - kept: the MusicXML is homr's, unparsed here
-            notes = 0
-        mark.update(xml=xml, notes=notes)
-        second = audiveris()
-        if second:
-            try:
-                agree = agreement(xml, read_audiveris(image, second))
-            except (OSError, subprocess.TimeoutExpired, zipfile.BadZipFile):
-                agree = None
-            if agree is not None:
-                mark["agree"] = agree
+            second, agree = _second(image, xml, other)
+        except (OSError, ValueError, subprocess.TimeoutExpired, zipfile.BadZipFile):
+            return mark
+        except Transient:  # homr's reading stands without it
+            return mark
+        if agree is not None:
+            mark.update(agree=agree, second=second)
     return mark
+
+
+def _notes(xml: str) -> int:
+    """How many notes the top line has; 0 for MusicXML no parser takes."""
+    try:
+        return len(_pitches(xml))
+    except Exception:  # noqa: BLE001 - kept: the MusicXML is the reader's, unparsed here
+        return 0
+
+
+def _second(image: Path, xml: str, other: list[str] | None) -> tuple[str, float | None]:
+    """The second reader's name, and how far it agrees with homr's reading:
+    copisteria, or Audiveris on a host that names only that."""
+    if other:
+        return "copisteria", agreement(xml, read_copisteria(image, other))
+    cmd = audiveris()
+    return "audiveris", agreement(xml, read_audiveris(image, cmd)) if cmd else None
 
 
 def _retried(con: Any, chunk_id: int, said: dict[str, Any]) -> dict[str, Any]:

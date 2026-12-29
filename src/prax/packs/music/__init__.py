@@ -16,7 +16,8 @@ MANIFEST = Pack(
     rules="rules.yaml",
     lexicon="lexicon.yaml",
     # a figure of notation read into MusicXML (plan item AZ 2): homr, with
-    # Audiveris's agreement as its confidence, on a host that names the pack
+    # copisteria where homr finds no staff and as the second reader
+    # (Audiveris on a host without it), on a host that names the pack
     chunk_marks={"notation": ChunkMark("figure", "ref")},
     passes={
         "melodies": "prax.packs.music.tunes:backfill",
@@ -25,5 +26,5 @@ MANIFEST = Pack(
     steps={"notation": "prax.packs.music.notation"},
     watched=("notation",),
     settings="music",
-    setting_keys=("homr", "audiveris", "timeout_s"),
+    setting_keys=("homr", "copisteria", "audiveris", "timeout_s"),
 )

@@ -47,7 +47,7 @@ def _url(data: bytes) -> str:
     return "data:image/png;base64," + base64.b64encode(data).decode()
 
 
-SCORE, PORTRAIT, SMUDGE = _png(250), _png(40), _png(120)
+SCORE, PORTRAIT, SMUDGE = _png(250), _png(40), _png(200)
 WORDS = "A paragraph about the lesson at hand, long enough to be a page. " * 6
 PAGE = f"""<html><head><title>Lesson</title></head><body><main>
 <h1>Lesson</h1><p>{WORDS}</p>
@@ -94,6 +94,22 @@ def readers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     )
     monkeypatch.setenv("PRAX_MUSIC_HOMR", homr)
     monkeypatch.setenv("PRAX_MUSIC_AUDIVERIS", aud)
+    monkeypatch.delenv("PRAX_MUSIC_COPISTERIA", raising=False)
+
+
+def _copisteria(path: Path, clef: str | None, xml: str = OTHER) -> str:
+    """copisteria's command: the signs it found beside the page, as it keeps
+    them, and its MusicXML in ``--out``. ``clef`` None finds no clef."""
+    signs = [{"cls": "note_black"}] + ([{"cls": clef}] if clef else [])
+    return _fake(
+        path,
+        "import json\n"
+        "assert sys.argv[sys.argv.index('--device') + 1] == 'cpu'\n"
+        "page, out = Path(sys.argv[1]), Path(sys.argv[sys.argv.index('--out') + 1])\n"
+        f"page.with_suffix('.dets_v7_2048.json').write_text(json.dumps({signs!r}))\n"
+        "out.mkdir()\n"
+        f"(out / 'page.musicxml').write_text({xml!r})\n",
+    )
 
 
 def _lesson(con: sqlite3.Connection) -> int:
@@ -144,6 +160,104 @@ def test_a_figure_is_read_filed_and_not_handed_out_again(
     ]
     assert store.melody_of_figure(con, fig)["steps"] == "4:0 4:1 6:0"  # type: ignore[index]
     assert client.get("/work/notation").json()["items"] == []
+
+
+def test_copisteria_reads_where_homr_finds_no_staff(
+    client: TestClient,
+    con: sqlite3.Connection,
+    readers: None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """copisteria stands in for homr, and is the second reader in place of
+    Audiveris where a host names it."""
+    monkeypatch.setenv(
+        "PRAX_MUSIC_COPISTERIA", _copisteria(tmp_path / "cop.py", "clef_G2")
+    )
+    doc = _lesson(con)
+    door = worker.Door("http://testserver", client=client, name="test-worker")
+    said = notation.REGISTERED["notation"].run(Pass(door=door))
+    assert said is not None and said.startswith("2 figures of notation read, 0 without")
+    marks = _marks(con, doc)
+    both, alone = marks["Example 1"], marks["Example 2"]
+    assert both is not None and alone is not None
+    assert both["reader"] == "homr" and both["second"] == "copisteria"
+    assert both["agree"] == pytest.approx(0.75)
+    assert alone["reader"] == "copisteria" and alone["notes"] == 4
+    assert "agree" not in alone and "failed" not in alone
+    assert store.archive_path(alone["xml"]).read_text() == OTHER
+
+
+@pytest.mark.parametrize("clef", [None, "clef_perc"])
+def test_a_reading_without_a_pitched_clef_is_not_kept(
+    client: TestClient,
+    con: sqlite3.Connection,
+    readers: None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    clef: str | None,
+) -> None:
+    """copisteria writes a treble clef where it saw none, so a drum pattern
+    would be indexed as a melody."""
+    monkeypatch.setenv("PRAX_MUSIC_COPISTERIA", _copisteria(tmp_path / "cop.py", clef))
+    doc = _lesson(con)
+    door = worker.Door("http://testserver", client=client, name="test-worker")
+    assert notation.REGISTERED["notation"].run(Pass(door=door)) is not None
+    marks = _marks(con, doc)
+    read, failed = marks["Example 1"], marks["Example 2"]
+    assert read is not None and "agree" not in read  # nothing to agree with
+    assert failed is not None and "xml" not in failed
+    assert failed["failed"] == notation.NEITHER
+    # a retry of homr's failures from before copisteria does not ask for it again
+    assert not notation.NEITHER.startswith("homr found no staff")
+
+
+def test_a_broken_copisteria_fails_no_figure(
+    client: TestClient,
+    con: sqlite3.Connection,
+    readers: None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    broken = _fake(tmp_path / "cop.py", "sys.exit('No module named copisteria')\n")
+    monkeypatch.setenv("PRAX_MUSIC_COPISTERIA", broken)
+    doc = _lesson(con)
+    door = worker.Door("http://testserver", client=client, name="test-worker")
+    assert notation.REGISTERED["notation"].run(Pass(door=door)) is not None
+    marks = _marks(con, doc)
+    read, waiting = marks["Example 1"], marks["Example 2"]
+    assert read is not None and read["xml"] and "agree" not in read
+    assert waiting is not None and waiting["tries"] == 1
+    assert "No module named copisteria" in waiting["fault"]
+
+
+def test_a_copisteria_that_is_not_there_is_said(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PRAX_MUSIC_COPISTERIA", str(tmp_path / "gone"))
+    with pytest.raises(notation.NotationUnavailable, match="gone"):
+        notation.copisteria()
+
+
+def test_a_white_on_black_figure_is_turned_before_it_is_read() -> None:
+    def png(im: Image.Image) -> bytes:
+        out = io.BytesIO()
+        im.save(out, format="PNG")
+        return out.getvalue()
+
+    light = Image.new("L", (100, 40), 255)
+    light.paste(0, (10, 10, 90, 12))
+    dark = Image.new("L", (100, 40), 0)
+    dark.paste(255, (10, 10, 90, 12))
+    assert notation.positive(png(light)) == png(light)  # its bytes, untouched
+    turned = Image.open(io.BytesIO(notation.positive(png(dark))))
+    assert turned.convert("L").tobytes() == light.tobytes()
+    # black ink on a transparent ground is not a dark picture
+    clear = Image.new("LA", (100, 40), (0, 0))
+    clear.paste((0, 255), (10, 10, 90, 12))
+    seen = Image.open(io.BytesIO(notation.positive(png(clear))))
+    assert seen.convert("L").tobytes() == light.tobytes()
+    assert notation.positive(b"not a picture") == b"not a picture"
 
 
 def test_a_worker_without_homr_asks_for_nothing(
