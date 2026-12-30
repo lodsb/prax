@@ -25,6 +25,7 @@ from prax import models, store
 from prax.bench import card
 from prax.bench.facts import plain
 from prax.ml import embeddings
+from prax.text import language
 
 CHARS = (500, 3500)  # of a passage a question is made from
 PASSAGES = 5  # the least a document has of them: not a stub or a cover sheet
@@ -41,7 +42,7 @@ The question must be understood by somebody who has never seen the passage: name
 method, system, data or subject it is about. Never write "the paper", "the passage", \
 "the authors", "this study", "the text" or "the proposed method". It must have one \
 right answer. Do not copy a run of eight or more words from the passage, and do not \
-let the question hold its answer. Write both in the passage's language.
+let the question hold its answer.
 Reply with one JSON object and nothing else: {"question": "...", "answer": "..."}. If \
 no good question can be made, reply {"question": "none", "answer": ""}."""
 FACT = f"""\
@@ -72,8 +73,17 @@ _LEANS = re.compile(
 )
 
 
-def refused(kind: str, question: str, answer: str, passage: str) -> str:
-    """Why a written question is not taken, by rule; empty when it is."""
+# said last and by name: told "the passage's language" in the middle of the
+# rules, a 9B asked 131 of 200 questions on German passages in English
+WRITTEN_IN = "\nWrite the question and the answer in {language}."
+QUESTION_WORDS = 4  # the least a question has for its language to be told
+
+
+def refused(
+    kind: str, question: str, answer: str, passage: str, lang: str | None = None
+) -> str:
+    """Why a written question is not taken, by rule; empty when it is.
+    ``lang``: the language it was to be written in."""
     q, a = f" {plain(question)} ", plain(answer)
     if q.strip() in ("", "none"):
         return "none made"
@@ -83,6 +93,8 @@ def refused(kind: str, question: str, answer: str, passage: str) -> str:
         return "answer in the question"
     if _LEANS.search(question):
         return "speaks of the document"
+    if lang and language.detect(question, least=QUESTION_WORDS) not in (lang, None):
+        return "another language"
     words, text = q.split(), f" {plain(passage)} "
     runs = (" ".join(words[i : i + COPIED]) for i in range(len(words) - COPIED + 1))
     if any(f" {run} " in text for run in runs):
@@ -110,6 +122,7 @@ def write(
         raise ValueError("a model does not sift its own questions: name another")
     drawn = [d for d in store.open_documents(con, lang=lang) if d not in set(without)]
     random.Random(seed).shuffle(drawn)
+    within = WRITTEN_IN.format(language=language.name(lang))
     made: list[dict[str, Any]] = []
     dropped: Counter[str] = Counter()
     with card.hold(writer, allow_paid=allow_paid, say=say) as spec:
@@ -128,14 +141,15 @@ def write(
                 continue
             source = random.Random(f"{seed}-{doc}").choice(passages)
             kind = "why" if len(made) % 3 == 2 else "fact"
+            system = (WHY if kind == "why" else FACT) + within
             (reply, _), _ = card.patient(
                 spec,
-                lambda k=kind, s=source: runtime.chat(  # type: ignore[misc]
-                    WHY if k == "why" else FACT, f"Passage:\n{s}", max_tokens=300
+                lambda sys=system, s=source: runtime.chat(  # type: ignore[misc]
+                    sys, f"Passage:\n{s}", max_tokens=300
                 ),
             )
             question, answer = _pair(reply)
-            why = refused(kind, question, answer, source)
+            why = refused(kind, question, answer, source, lang)
             if why:
                 dropped[why] += 1
                 continue

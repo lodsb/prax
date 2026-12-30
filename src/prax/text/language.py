@@ -154,13 +154,13 @@ def _by_model(sample: str) -> str | None:
     return str(code) if probability >= MIN_PROBABILITY else None
 
 
-def detect(text: str | None) -> str | None:
+def detect(text: str | None, *, least: int = MIN_WORDS) -> str | None:
     """The language of a text as an ISO 639-1 code, or None when the text
-    is too short to tell or the evidence is split."""
+    is too short to tell (under ``least`` words) or the evidence is split."""
     if not text:
         return None
     sample = text[:SAMPLE]
     words = [w.lower() for w in _WORD.findall(sample)]
-    if len(words) < MIN_WORDS:
+    if len(words) < least:
         return None
     return _by_model(sample) or _by_stopwords(words)

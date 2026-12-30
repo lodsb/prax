@@ -692,6 +692,11 @@ def test_a_written_question_is_held_to_the_rules() -> None:
         )
     german = "Aus welchem Holz sind die Flügel der Tarn 12?"
     assert making.refused("fact", german, "Buche", PASSAGE) == ""
+    assert making.refused("fact", german, "Buche", PASSAGE, "de") == ""
+    english = "Which wood are the blades of the Tarn 12 carved from?"
+    assert making.refused("fact", english, "Buche", PASSAGE, "de") == (
+        "another language"
+    )
     copied = "Is it true that the Tarn 12 is a small wind turbine?"
     assert making.refused("fact", copied, "yes", PASSAGE) == "copied"
 
