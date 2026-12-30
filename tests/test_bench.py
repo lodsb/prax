@@ -685,6 +685,13 @@ def test_a_written_question_is_held_to_the_rules() -> None:
     assert making.refused("fact", q, "Tarn 12", PASSAGE) == "answer in the question"
     leans = "What does the paper say of blades?"
     assert making.refused("fact", leans, "beech", PASSAGE) == "speaks of the document"
+    for leans in ("Was sagt der Autor über Flügel?", "Was steht im Text?",
+                  "Welches Holz nennt dieser Abschnitt?"):  # fmt: skip
+        assert making.refused("fact", leans, "Buche", PASSAGE) == (
+            "speaks of the document"
+        )
+    german = "Aus welchem Holz sind die Flügel der Tarn 12?"
+    assert making.refused("fact", german, "Buche", PASSAGE) == ""
     copied = "Is it true that the Tarn 12 is a small wind turbine?"
     assert making.refused("fact", copied, "yes", PASSAGE) == "copied"
 

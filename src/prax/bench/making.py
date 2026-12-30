@@ -31,7 +31,9 @@ PASSAGES = 5  # the least a document has of them: not a stub or a cover sheet
 FACT_WORDS, WHY_WORDS = 12, 30  # the longest answer
 COPIED = 8  # words in a row a question may not take from its passage
 ASIDE = re.compile(
-    r"reference|acknowledg|bibliograph|contribution|contents|index", re.IGNORECASE
+    r"reference|acknowledg|bibliograph|contribution|contents|index"
+    r"|literatur|danksagung|inhalt|verzeichnis",
+    re.IGNORECASE,
 )
 
 _COMMON = """\
@@ -61,7 +63,11 @@ Reply with one word: yes or no."""
 
 _LEANS = re.compile(
     r"\b(the|this|these|that) (paper|passage|authors?|study|text|article|document"
-    r"|excerpt|proposed)\b",
+    r"|excerpt|proposed)\b"
+    # German; in any other language the sifter alone catches it
+    r"|\b(der|die|das|dem|den|des|diese[mnrs]?|im|vom|zum|laut|genannte[mnrs]?)"
+    r" (paper|passage|autor(in|en|innen|s)?|verfasser(in|s)?|studie|text(es|s)?"
+    r"|artikels?|dokument(es|s)?|abschnitt(es|s)?|auszug(es|s)?|beitrag(es|s)?)\b",
     re.IGNORECASE,
 )
 
