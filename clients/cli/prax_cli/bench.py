@@ -24,6 +24,8 @@ def bench(a: Any) -> int:
         o.questions = a.questions
     if a.again:
         o.again = a.again
+    if a.absent:
+        o.absent = a.absent
     o.marker = a.marker
     o.confirm = a.confirm or ""
     if a.jobs:

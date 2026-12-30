@@ -671,3 +671,26 @@ def test_one_test_says_which_edges_a_viewer_sees(con: sqlite3.Connection) -> Non
     finally:
         store.VIEWER.reset(token)
     assert store.doc_visible(None, frozenset({1})) and not store.doc_visible(1, {1})
+
+
+def test_a_viewer_does_not_see_the_documents_it_is_without(
+    con: sqlite3.Connection,
+) -> None:
+    """A measurement asks how the library answers without a document
+    (``prax bench --suite absent``): hidden like a personal one."""
+    a, b = (
+        store.ingest_text(con, f"Tape loops of the valley, part {i}.", title=f"T{i}")
+        for i in range(2)
+    )
+    ids = [int(a["doc_id"]), int(b["doc_id"])]
+    for personal in (False, True):
+        me = store.Viewer("m", personal=personal, without=frozenset({ids[0]}))
+        token = store.VIEWER.set(me)
+        try:
+            assert store.get_document(con, ids[0]) is None
+            assert store.get_document(con, ids[1]) is not None
+            assert store.hidden_documents(con) == {ids[0]}
+            hits = {h["doc_id"] for h in store.search(con, "tape loops", 5)}
+            assert hits == {ids[1]}
+        finally:
+            store.VIEWER.reset(token)

@@ -41,6 +41,9 @@ class Viewer:
     # what it may do (migration 58): a reader reads, a contributor also
     # writes; which routes each may call is the door's (prax.wall.auth)
     role: str = "reader"
+    # documents it does not see whatever they are: a measurement asks how the
+    # library answers without them (``prax.bench.facts.absent``)
+    without: frozenset[int] = frozenset()
 
 
 VIEWER: ContextVar[Viewer | None] = ContextVar("prax_viewer", default=None)
@@ -248,7 +251,7 @@ def personal_sql(alias: str) -> str:
 
 
 def _hidden_read(con: sqlite3.Connection, viewer: Viewer) -> frozenset[int]:
-    out: set[int] = set()
+    out: set[int] = set(viewer.without)
     if not viewer.personal:
         out |= {
             int(r[0])
@@ -271,6 +274,8 @@ def document_hidden(con: sqlite3.Connection, doc_id: int) -> bool:
     viewer = VIEWER.get()
     if viewer is None:
         return False
+    if int(doc_id) in viewer.without:
+        return True
     row = con.execute(
         f"SELECT {personal_sql('d')}, json_extract(d.meta, '$.domains')"
         " FROM documents d WHERE d.id = ?",

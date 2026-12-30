@@ -2035,10 +2035,11 @@ the store:
 | `reads` | 120 questions of one passage (`facts.yaml`, `--questions N`), each with nothing, with what the search finds and with its passage | the expected answer, by a marker | right with what was found |
 | `quote` | the same questions, with a last line quoting the words that state the answer | the passages shown | the quote stands there |
 | `again` | `ask` with the host's steps, 40 questions whose document the first search misses (`--again N`) | the question's document | it is among the passages in the end |
+| `absent` | `ask` with the host's steps, 120 of these questions with their document hidden (`--absent N`) | the expected answer, by a judge | it says that nothing answers the question |
 
-`reads` needs a marker, a model that is not measured in the run:
+`reads` and `absent` need a marker, a model that is not measured in the run:
 
-    ... prax bench server-new --suite reads quote again --marker server-27b
+    ... prax bench server-new --suite reads quote again absent --marker server-27b
 
 The marker is asked once all models have answered, so the card changes
 hands once more. It calls an answer `right`, `none` (no answer) or
@@ -2058,6 +2059,17 @@ holds the library's text, so keep it out of a public repository. Without
 a library of your own, `scripts/make_facts.py graphrag` builds a store and
 a set from the public GraphRAG-Bench. The scores are not comparable with
 the published ones, which other prompts and a paid model marked.
+
+`absent` asks what a library does not hold. The question's document is
+hidden from every read of its ask (`store.Viewer.without`), and the model
+should say that nothing answers the question. The marker works as a judge
+here, with a control (below), and says three things of each answer: whether it
+is the expected one, whether it says that its material does not answer the
+question, and whether the passages it cites state it. The library holds an
+answer after all when the expected one comes from somewhere else (`elsewhere`)
+or the cited passages state another (`another`), and the question is left out
+for that model. Of the rest, an answer that says so is right. `other` is an
+answer that stands in nothing it cites.
 
 **The background jobs** (`prax.bench.background`) are nine more suites,
 asked for by one name:
@@ -2081,10 +2093,12 @@ Their judge is `--marker`, a model that is not measured, and most often it is
 the model the other suites compare with.
 
 The judge first answers a control: cases known to be true or false. It has to
-find 80% of the true ones and may take 15% of the false ones for true, on
-the half of the cases its threshold was not set on, at least 20 of them. If
-it fails, the suite gives no score, the report says why, and the answers are
+find 80% of the true ones and may take 15% of the false ones for true, of at
+least 40 cases. Each case is tried with a threshold set on the other half of
+them. If it fails, the suite gives no score, the report says why, and the answers are
 kept in `bench/<stamp>-unmarked.json` for `--mark` with another judge.
+`sections` has two controls. When only the one of `held up` fails, the score
+stands and that figure is left out.
 `regions` has no control: a judge that guesses gives every model about a
 quarter there.
 
@@ -2097,6 +2111,10 @@ facts the library holds (`world-dates`), so a library without them has no
 score there. No questions are kept aside for these suites: `--confirm` skips
 them.
 
+The judge writes the control and the points of `sections` anew in every run,
+and its threshold (`line` in the report) moves with them. Compare two models
+on a judged suite within one run, not across two.
+
 Read `sections` together with `held up`: a summary that states more may
 also make more up.
 
@@ -2106,7 +2124,7 @@ directory: an ask records its query, and a measurement writes nothing
 there. Each model's role holds the card for all of its suites (`prax up
 --swap ROLE --hold`, given back at the end), so a run swaps once a
 model. When another program takes the card in the middle, a question of
-`ask`, `reads`, `quote` or `again` waits up to four hours for its server
+`ask`, `reads`, `quote`, `again` or `absent` waits up to four hours for its server
 (`card.PATIENCE_S`). A search never shows a personal document to the model. Documents are drawn with `--seed` (3) and never a personal one.
 A reply off the step's format is counted apart (`off format`) from a
 wrong answer. The report and the per-item results (document ids, never

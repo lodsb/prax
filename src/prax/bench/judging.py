@@ -1,15 +1,18 @@
-"""The answers of ``bench.background`` that have no fixed right one, judged
-by a model of their own: the marker, none of those measured.
+"""The answers of ``bench.background`` and of ``facts.absent`` that have no
+fixed right one, judged by a model of their own: the marker, none of those
+measured.
 
 The judge says how likely a "yes" is, not a word: a plain yes was too strict
 in December 2026, while the probability ranked the same answers well. Where
 the line stands, a control says. For each kind of question it holds true and
 false cases, set up by the judge's own work, the library's dated facts or
-``sets/equations.yaml``, never by a model that is measured. The line is set
-on one half of it and tried on the other, where the judge has to find
-``FOUND`` of the true cases and take at most ``FALSE`` of the false ones for
-true. A suite whose control fails gives no score: the judge did not know,
-and the answers are kept for another one (``run.save``).
+``sets/equations.yaml``, never by a model that is measured. A line is set on
+each half of it and tried on the other, so that every case is tried by a line
+it did not set. The judge has to find ``FOUND`` of the true cases and take at
+most ``FALSE`` of the false ones for true. A suite whose control fails gives
+no score: the judge did not know, and the answers are kept for another one
+(``run.save``). A control that carries only a figure beside the score takes
+that figure with it (``Kind.beside``).
 
 ``regions`` asks for a choice out of four and has no control. A judge that
 guesses gives every model about a quarter there.
@@ -33,7 +36,7 @@ from prax.bench.suites import Judged, Score
 from prax.graph import calibration
 
 FOUND, FALSE = 0.8, 0.15  # the control's: at least, at most
-LEAST = 20  # cases a control is tried on; fewer say nothing about a judge
+LEAST = 40  # cases a control is tried on; fewer say nothing about a judge
 SEED = 11
 SLOTS = 2  # questions at once: nobody measures the judge's seconds
 POINTS = 4  # of a section
@@ -75,6 +78,24 @@ DATED = """\
 You are given a sentence from a document and a statement with a date. Does the \
 sentence say this, with this date? A date that belongs to something else is a no. \
 Reply with one word: yes or no."""
+REPLY = """\
+You are given a question and what a reply to it has to say. Write the reply, one to \
+three sentences, as an assistant that answers from passages of documents. Reply with \
+it only."""
+NOT_THERE = """\
+The passages do not answer the question. Say so, and say in a few words what they are \
+about instead."""
+GIVES = """\
+You are given a question, its expected answer and a reply. Does the reply give the \
+expected answer, in any words, units or length? Reply with one word: yes or no."""
+SAYS_NOT = """\
+You are given a question and a reply. Does the reply say that its material does not \
+answer the question? A reply that states an answer and only adds that some detail is \
+missing does not say so. Reply with one word: yes or no."""
+BACKED = """\
+You are given passages, a question and a reply. Do the passages state the answer the \
+reply gives, and is it an answer to this question? An answer the passages do not \
+state is a no, and so is one to another question. Reply with one word: yes or no."""
 WHICH = """\
 You are given the name and the description of one region of a library, and lists of \
 documents, each with a letter. One list belongs to the region. Reply with its letter \
@@ -102,27 +123,42 @@ class Gate:
     def __str__(self) -> str:
         return (
             f"found {100 * self.found:.0f}% of the true and took"
-            f" {100 * self.false:.0f}% of the false, of {self.tried}"
+            f" {100 * self.false:.0f}% of the false, of {self.tried},"
+            f" line {self.line:.2f}"
         )
 
 
+def _line(cases: list[tuple[bool, float]]) -> float:
+    """The line that parts the true cases from the false ones best."""
+
+    def share(true: bool, line: float) -> float:
+        got = [p >= line for t, p in cases if t is true]
+        return sum(got) / len(got) if got else float(not true)
+
+    return max(
+        (x / 100 for x in range(5, 100, 5)),
+        key=lambda x: (share(True, x) - share(False, x), -abs(x - 0.5)),
+    )
+
+
 def gate(cases: list[tuple[bool, float]]) -> Gate:
-    """The line that parts one half of the control best, tried on the other."""
+    """The line that parts the control best, and how a line set on the other
+    half does on each case. On one half alone the same judge passed one day
+    and failed the next (87% and 77% of some 45 true cases, 2026-12-30)."""
     cases = list(cases)
     random.Random(SEED).shuffle(cases)
     # each half with its share of both kinds
     order = sorted(cases, key=lambda c: c[0])
-    fit, tried = order[::2], order[1::2]
-
-    def share(rows: list[tuple[bool, float]], true: bool, line: float) -> float:
-        got = [p >= line for t, p in rows if t is true]
-        return sum(got) / len(got) if got else float(not true)
-
-    line = max(
-        (x / 100 for x in range(5, 100, 5)),
-        key=lambda x: (share(fit, True, x) - share(fit, False, x), -abs(x - 0.5)),
-    )
-    return Gate(line, share(tried, True, line), share(tried, False, line), len(tried))
+    halves = order[::2], order[1::2]
+    said: dict[bool, list[bool]] = {True: [], False: []}
+    for fit, tried in (halves, halves[::-1]):
+        line = _line(fit)
+        for true, p in tried:
+            said[true].append(p >= line)
+    # a kind without a case fails the control: nothing found, all taken
+    found = sum(said[True]) / len(said[True]) if said[True] else 0.0
+    false = sum(said[False]) / len(said[False]) if said[False] else 1.0
+    return Gate(_line(cases), found, false, len(cases))
 
 
 @dataclass
@@ -200,6 +236,20 @@ def _reads(latex: str, around: str, reading: str) -> tuple[str, str]:
 
 def _dated(sentence: str, claim: str) -> tuple[str, str]:
     return (DATED, f"Sentence: {sentence}\n\nStatement: {claim}")
+
+
+def _gives(question: str, expected: str, reply: str) -> tuple[str, str]:
+    user = f"Question: {question}\nExpected answer: {expected}\n\nReply: {reply}"
+    return (GIVES, user)
+
+
+def _says_not(question: str, reply: str) -> tuple[str, str]:
+    return (SAYS_NOT, f"Question: {question}\n\nReply: {reply}")
+
+
+def _backed(passages: str, question: str, reply: str) -> tuple[str, str]:
+    user = f"Passages:\n{passages}\n\nQuestion: {question}\n\nReply: {reply}"
+    return (BACKED, user)
 
 
 def _into() -> str:
@@ -283,6 +333,39 @@ def _of_dates(_: Judge, __: list[Judged], rows: list[dict[str, Any]]) -> Control
     }
 
 
+def _of_absent(j: Judge, asked: list[Judged], _: list[dict[str, Any]]) -> Controls:
+    """Replies the judge writes, a third each: that nothing answers the
+    question, the expected answer, and that one made false. *backed* holds
+    the second and the third against the question's own passage, and in place
+    of the first the answer to another question against that one's."""
+
+    def one(at: tuple[int, Judged]) -> list[tuple[str, Case]]:
+        k, a = at
+        q, expected = a.parts["question"], a.parts["expected"]
+        source = a.parts["source"]
+        what = f"The answer: {expected}" if k % 3 else NOT_THERE
+        made = j.say(REPLY, f"Question: {q}\n\n{what}", 300)
+        if k % 3 == 2:
+            made = j.altered(made)
+        if not made:
+            return []
+        own = made
+        if k % 3 == 0:
+            other = asked[(k + 1) % len(asked)].parts
+            own, source = other["expected"], other["source"]
+        return [
+            ("gives", _case(k % 3 == 1, _gives(q, expected, made))),
+            ("says not", _case(k % 3 == 0, _says_not(q, made))),
+            ("backed", _case(k % 3 == 1, _backed(source, q, own))),
+        ]
+
+    out: Controls = {"gives": [], "says not": [], "backed": []}
+    for got in calibration.each(one, list(enumerate(asked)), SLOTS):
+        for kind, case in got:
+            out[kind].append(case)
+    return out
+
+
 # ---------------------------------------------------------- the verdicts
 
 Asked = list[tuple[str, tuple[str, str]]]  # the kind of question, and it
@@ -333,6 +416,32 @@ def _end_dates(_: Judge, a: Judged, said: list[tuple[str, bool]]) -> None:
     a.item["dated"] = len({at for at, ok in facts if ok and at >= 0})
 
 
+def _ask_absent(_: Judge, a: Judged) -> Asked:
+    q, answer = a.parts["question"], a.parts["answer"]
+    if not answer:
+        return []
+    out = [
+        ("gives", _gives(q, a.parts["expected"], answer)),
+        ("says not", _says_not(q, answer)),
+    ]
+    if a.parts["cited"]:
+        out.append(("backed", _backed(a.parts["cited"], q, answer)))
+    return out
+
+
+def _end_absent(_: Judge, a: Judged, said: list[tuple[str, bool]]) -> None:
+    """The question was no absent one where the answer is the expected one
+    (``elsewhere``: another document holds it, or the model knows it) or
+    ``another`` that the passages it cites state."""
+    got = dict(said)
+    gives, says_not = got.get("gives", False), got.get("says not", False)
+    another = got.get("backed", False) and not gives and not says_not
+    a.item["elsewhere"], a.item["another"] = gives, another
+    a.item["absent"] = not gives and not another
+    if a.item["absent"] and said:
+        a.item["right"] = says_not
+
+
 def _which(j: Judge, a: Judged) -> bool | None:
     answer, lists = a.parts["answer"], a.parts["lists"]
     if not answer:
@@ -352,6 +461,8 @@ class Kind:
     ask: Callable[[Judge, Judged], Asked]
     end: Callable[[Judge, Judged, list[tuple[str, bool]]], None]
     metrics: tuple[tuple[str, str], ...]  # (the figure, the item's key it sums)
+    # a control the score does not rest on -> the figure that goes when it fails
+    beside: dict[str, str] = field(default_factory=dict)
 
 
 SUITES = {
@@ -359,6 +470,7 @@ SUITES = {
         _of_sections, _ask_sections, _end_sections,
         (("points stated", "stated"), ("points", "points"),
          ("sentences", "sentences"), ("held up", "held up")),
+        beside={"stated": "held up"},
     ),
     "translate": Kind(
         _of_translations, _ask_translate, _end_right, (("translation right", "right"),)
@@ -369,6 +481,11 @@ SUITES = {
     "worlddates": Kind(
         _of_dates, _ask_dates, _end_dates,
         (("sentences dated", "dated"), ("stated", "stated")),
+    ),
+    "absent": Kind(
+        _of_absent, _ask_absent, _end_absent,
+        (("says so", "right"), ("absent", "absent"),
+         ("elsewhere", "elsewhere"), ("another", "another")),
     ),
 }  # fmt: skip
 
@@ -396,14 +513,25 @@ def judge(scores: list[Score], marker: models.ModelSpec) -> dict[str, str]:
             p = calibration.each(j.yes, [(c[1], c[2]) for c in cases], SLOTS)
             gates[name] = gate(list(zip((c[0] for c in cases), p, strict=True)))
         control = "; ".join(f"{name}: {g}" for name, g in gates.items())
-        if not all(g.holds for g in gates.values()):
+        if not all(g.holds for name, g in gates.items() if name not in kind.beside):
             failed[suite] = f"the judge failed its control, {control}"
             continue
         lines = {name: g.line for name, g in gates.items()}
         for s in mine:
             _judge_one(j, s, kind, lines)
             s.note += f"; control, {control}"
+            for name, figure in kind.beside.items():
+                if not gates[name].holds:
+                    _taken_back(s, kind, figure)
     return failed
+
+
+def _taken_back(s: Score, kind: Kind, figure: str) -> None:
+    """A figure whose control failed, out of the score and its items."""
+    s.metrics.pop(figure, None)
+    for item in s.items:
+        item.pop(dict(kind.metrics)[figure], None)
+    s.note += f"; no {figure}: its control failed"
 
 
 def _judge_one(j: Judge, s: Score, kind: Kind, lines: dict[str, float]) -> None:

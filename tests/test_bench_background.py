@@ -72,10 +72,10 @@ def _asked(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 # ------------------------------------------------------------ the judge
 
 
-def test_a_control_has_to_be_found_on_the_half_the_line_was_not_set_on() -> None:
+def test_a_control_is_tried_by_lines_its_cases_did_not_set() -> None:
     good = [(True, 0.9)] * 30 + [(False, 0.1)] * 30
     got = judging.gate(good)
-    assert (got.found, got.false, got.tried, got.holds) == (1.0, 0.0, 30, True)
+    assert (got.found, got.false, got.tried, got.holds) == (1.0, 0.0, 60, True)
     # too few cases say nothing, however well they are told apart
     assert not judging.gate(good[25:35]).holds
     # a judge that misses three in ten of the true ones (2026-12-29: 71%)
@@ -83,6 +83,14 @@ def test_a_control_has_to_be_found_on_the_half_the_line_was_not_set_on() -> None
     assert not judging.gate(missed).holds
     assert not judging.gate([(True, 0.6)] * 30 + [(False, 0.6)] * 30).holds
     assert not judging.gate([(True, 0.9)] * 60).holds  # no false case at all
+    assert not judging.gate([(False, 0.1)] * 60).holds  # and no true one
+
+
+def test_every_case_of_a_control_counts() -> None:
+    """One half said 87% one day and 77% the next (2026-12-30)."""
+    cases = [(True, 0.9)] * 52 + [(True, 0.0)] * 8 + [(False, 0.0)] * 60
+    got = judging.gate(cases)
+    assert (round(got.found, 3), got.false, got.tried) == (0.867, 0.0, 120)
 
 
 def test_an_answer_is_judged_and_nothing_of_it_kept(
@@ -145,6 +153,49 @@ def test_a_section_is_held_against_points_the_judge_wrote() -> None:
     assert (item["stated"], item["points"]) == (3, 8)
     assert (item["held up"], item["sentences"]) == (1, 2)
     assert stats.outcome("sections", item) == (3.0, 8.0, "right")
+
+
+@pytest.mark.parametrize("fails", ["stated", "says"])
+def test_a_control_beside_the_score_takes_only_its_figure(
+    monkeypatch: pytest.MonkeyPatch, fails: str
+) -> None:
+    """The judge that found 73% of what a section states still told what a
+    summary says (91%): that score stands, "held up" does not (2026-12-30)."""
+    texts = {f"text {i}": [f"point {i} {k}" for k in range(4)] for i in range(100)}
+    parts = [{"about": "", "text": t, "answer": "It says a thing or two."}
+             for t in texts]  # fmt: skip
+    items: list[dict[str, Any]] = [{"q": i} for i in range(100)]
+    s = judging.Score("sections", "m", 100, "points stated", of="points", items=items)
+    s.judged = [background.Judged(i, {"sections": [p]})
+                for i, p in zip(items, parts, strict=True)]  # fmt: skip
+    half = {f"point {i} {k}" for i in range(100) for k in (0, 1)}
+
+    class Fake:
+        def __init__(self, spec: Any) -> None:
+            self.points_of = lambda section: texts[section["text"]]
+
+        def say(self, system: str, user: str, *a: Any) -> str:
+            return "a summary"
+
+        def altered(self, text: str) -> str:
+            return "false " + text
+
+        def yes(self, question: tuple[str, str]) -> float:
+            system, user = question
+            if (system == judging.STATED) == (fails == "stated"):
+                return 0.5  # it cannot tell
+            if system == judging.STATED:
+                return 0.1 if "Statement: false" in user else 0.9
+            return 0.9 if user.split("Point: ")[1] in half else 0.1
+
+    monkeypatch.setattr(judging, "Judge", Fake)
+    failed = judging.judge([s], None)  # type: ignore[arg-type]
+    if fails == "says":
+        assert "failed its control" in failed["sections"] and s.judged
+        return
+    assert failed == {} and (s.value, s.out_of) == (200, 400)
+    assert "held up" not in s.metrics and "no held up" in s.note
+    assert all("held up" not in i and i["stated"] == 2 for i in items)
 
 
 def test_the_sets_that_come_with_prax_are_whole() -> None:

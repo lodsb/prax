@@ -473,8 +473,9 @@ def build_parser() -> argparse.ArgumentParser:
         description=(
             "Each suite asks the models what a step asks — dates, titles,"
             " extract, ask, vision — or what a model does with the library's"
-            " text — reads, quote, again — and scores the answers against a reference"
-            " no model under test wrote, beside the model the step uses now."
+            " text — reads, quote, again, absent — and scores the answers"
+            " against a reference no model under test wrote, beside the model the"
+            " step uses now."
             " The card is held for each model in turn through prax up. Run it"
             " on a copy of the store: PRAX_DATA_DIR=<copy>."
         ),
@@ -494,8 +495,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument(
         "--suite",
         nargs="+",
-        help="dates, titles, extract, ask, vision, schematics, reads, quote, again"
-        " (default: all of these); background: pairs, worlddates, names,"
+        help="dates, titles, extract, ask, vision, schematics, reads, quote, again,"
+        " absent (default: all of these); background: pairs, worlddates, names,"
         " translate, sections, regions, types, formulas, transcripts",
     )
     s.add_argument(
@@ -508,11 +509,14 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--schematics", type=int, help="figures for schematics (20)")
     s.add_argument("--questions", type=int, help="of facts.yaml, reads and quote (120)")
     s.add_argument("--again", type=int, help="of facts.yaml, missed by search (40)")
+    s.add_argument(
+        "--absent", type=int, help="of facts.yaml, asked without their document (120)"
+    )
     s.add_argument("--jobs", type=int, help="items of each background job")
     s.add_argument(
         "--marker",
-        help="the model that marks the answers of reads and judges those of the"
-        " background jobs: one that is not measured",
+        help="the model that marks the answers of reads and judges those of"
+        " absent and the background jobs: one that is not measured",
     )
     s.add_argument(
         "--mark",

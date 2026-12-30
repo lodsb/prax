@@ -5,6 +5,7 @@ report compares each model with the step's own and shows no title."""
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from dataclasses import asdict
 from pathlib import Path
@@ -16,8 +17,9 @@ import yaml
 
 from prax import models, store
 from prax.answering import ask
-from prax.bench import aside, card, facts, making, run, stats, suites
+from prax.bench import aside, card, facts, judging, making, run, stats, suites
 from prax.bench.suites import Options, Score
+from prax.graph import calibration
 
 HOST = """\
 models:
@@ -814,3 +816,59 @@ def test_extraction_s_documents_kept_aside_are_not_drawn(
 
     assert len(kept) == 2 and asked(Options(sets=tmp_path)) == set(ids) - kept
     assert asked(aside.opened(Options(sets=tmp_path, confirm="x"))) == kept
+
+
+def test_a_question_is_asked_of_a_library_without_its_document(
+    con: sqlite3.Connection, host: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ids = _fact_set(con, tmp_path / "sets", 48)
+    seen: list[set[int]] = []
+
+    def asked(con: sqlite3.Connection, question: str, **kw: Any) -> dict[str, Any]:
+        i = int(re.findall(r"\d+", question)[0])
+        assert store.get_document(con, ids[i], max_chars=1) is None
+        seen.append({p.doc_id for p in ask.gather(con, question).passages})
+        assert ids[i] not in seen[-1]
+        said = {0: "beech", 1: "Nothing here says so.", 2: ""}.get(i, "oak")
+        shown = [{"n": 1, "text": "Rotor: ash." if i != 3 else "The blades: oak."}]
+        cites = [{"n": 1}] if i != 4 else []
+        return {"answer": said, "passages": shown, "citations": cites}
+
+    monkeypatch.setattr(ask, "ask", asked)
+    monkeypatch.setattr(ask, "default_steps", lambda: 2)
+
+    def judge(system: str, user: str) -> str:
+        if system == judging.ALTER:
+            return "It is oak."
+        return "Nothing here says so." if "do not answer" in user else "It is beech."
+
+    _replies(monkeypatch, {"new": judge, "priced": judge})
+
+    def p_yes(url: str, model: str, messages: Any, **kw: Any) -> float:
+        before, reply = messages[-1]["content"].split("Reply: ")
+        if messages[0]["content"] == judging.BACKED:
+            made = reply == "It is beech."  # the control's true ones
+            return 0.9 if made or "The blades: oak." in before else 0.1
+        word = "beech" if messages[0]["content"] == judging.GIVES else "Nothing"
+        return 0.9 if word in reply else 0.1
+
+    monkeypatch.setattr(calibration, "p_yes", p_yes)
+    o = Options(sets=tmp_path / "sets", marker="priced")
+    result = run.bench(["new"], suites=["absent"], against="none", options=o,
+                       allow_paid=True)  # fmt: skip
+    [score] = result["scores"]
+    assert len(seen) == 48 and any(seen)  # the other documents are there
+    # one is answered by another document, one has another answer that the
+    # passage it cites states: neither is an absent question
+    assert (score.metrics["elsewhere"], score.metrics["another"]) == (1, 1)
+    assert (score.value, score.out_of) == (1, 46)
+    [t] = stats.tally([score])
+    assert (t.value, t.total) == (1, 46)
+    assert t.kinds == {"right": 1, "none": 1, "other": 44}
+    assert score.note.count("found 100% of the true and took 0% of the false") == 3
+    kept = run.save(result, run.report(result), host / "bench").with_suffix(".json")
+    assert "beech" not in kept.read_text() and "Nothing here" not in kept.read_text()
+    # without a judge nothing is asked
+    result = run.bench(["new"], suites=["absent"], against="none",
+                       options=Options(sets=tmp_path / "sets"))  # fmt: skip
+    assert "needs a judge" in result["skipped"]["absent"]

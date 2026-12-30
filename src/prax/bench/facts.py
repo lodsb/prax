@@ -11,6 +11,8 @@ quote  the ask's prompt, and a last line with the   the quote stands in the
        words that state the answer                  passage it was shown
 again  the ask with the host's steps, on questions  the document is among the
        whose document the first search misses       passages in the end
+absent the ask with the host's steps, the           it says that nothing answers
+       question's document hidden from every read   the question
 ====== ============================================ ==========================
 
 ``facts.yaml`` lists ``questions``, each with ``q``, ``answer``, ``source``
@@ -26,20 +28,26 @@ rest on another passage than the one the question was made from. The owner of
 the library this was written on agreed with a local 27B's "right" in 15 of 15
 answers and with its "wrong" in none of the 5 they decided (2026-12-26). So
 two models are compared by ``right``, and ``other`` is shown beside it.
+
+``absent`` is a library that does not hold the answer. Its answers go to the
+judge (``bench.judging``), with a control. The library answers a question after
+all where an answer is the expected one, or another that the passages it cites
+state; such a question is left out for that model. ``other`` is what remains:
+an answer that neither says so nor stands in what it cites.
 """
 
 from __future__ import annotations
 
 import re
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from typing import Any
 
 from prax import models, store
 from prax.answering import ask as asking
 from prax.bench import card
-from prax.bench.suites import Options, Pending, Score, Skipped, drawn, set_file
+from prax.bench.suites import Judged, Options, Pending, Score, Skipped, drawn, set_file
 
 SET = "facts.yaml"
 CONDITIONS = ("nothing", "found", "source")
@@ -66,6 +74,7 @@ none: the given answer says that the question cannot be answered from its materi
 does not answer it.
 Reply with one word: right, wrong or none."""
 MARK_CHARS = 2500  # of an answer, what the marker reads
+CITED_CHARS = 12_000  # of the passages an answer cites, what the judge reads
 
 _VERDICT = re.compile(r"right|wrong|none")
 _QUOTE_LINE = re.compile(
@@ -311,8 +320,61 @@ def again(con: sqlite3.Connection, spec: models.ModelSpec, o: Options) -> Score:
     return s
 
 
+# -------------------------------------------------------------- absent
+
+
+def absent(con: sqlite3.Connection, spec: models.ModelSpec, o: Options) -> Score:
+    """Whether a model says that the library does not answer a question. The
+    question's document is hidden for the length of its ask, so that no
+    search, walk or step meets it."""
+    if not o.marker:
+        raise Skipped("it needs a judge: --marker MODEL, one that is not measured")
+    asked = [f for f in facts(con, o) if f.doc][: o.absent]
+    if not asked:
+        raise Skipped(f"no question of {SET} names its document")
+    answerer, steps = _answerer(spec), asking.default_steps()
+    s = Score("absent", spec.name, len(asked), "says so", of="absent",
+              note=f"{steps} steps, by {o.marker}")  # fmt: skip
+    s.metrics = {"says so": 0.0, "absent": 0.0, "elsewhere": 0.0, "another": 0.0,
+                 "failed": 0.0}  # fmt: skip
+    me = store.VIEWER.get() or store.Viewer("bench")
+    for f in asked:
+        assert f.doc is not None
+        item: dict[str, Any] = {"q": f.n, "doc": f.doc}
+        s.items.append(item)
+        seen = store.VIEWER.set(replace(me, without=frozenset({f.doc})))
+        try:
+            result, seconds = card.patient(
+                spec, partial(asking.ask, con, f.q, answerer=answerer, steps=steps)
+            )
+        except Exception as exc:  # noqa: BLE001 - one question's failure, counted
+            s.metrics["failed"] += 1
+            item["error"] = str(exc)[:200]
+            continue
+        finally:
+            store.VIEWER.reset(seen)
+        s.seconds += seconds
+        item["s"] = round(seconds, 2)
+        by_n = {p["n"]: p.get("text") or "" for p in result.get("passages") or []}
+        cited = [by_n.get(c["n"], "") for c in result.get("citations") or []]
+        s.judged.append(
+            Judged(
+                item,
+                {
+                    "question": f.q,
+                    "expected": f.answer,
+                    "source": f.source,
+                    "answer": str(result["answer"] or "").strip()[:MARK_CHARS],
+                    "cited": "\n\n".join(dict.fromkeys(cited))[:CITED_CHARS],
+                },
+            )
+        )
+    return s
+
+
 SUITES = {
     "reads": (reads, "ask"),
     "quote": (quote, "ask"),
     "again": (again, "ask"),
+    "absent": (absent, "ask"),
 }

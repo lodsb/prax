@@ -92,6 +92,10 @@ def outcome(suite: str, item: dict[str, Any]) -> tuple[float, float, str] | None
             "none" if not date else
             "right" if date[:4] == item["gold"][:4] else "wrong"
         )  # fmt: skip
+    elif suite == "absent":
+        if not item.get("absent"):
+            return None  # the library answers it after all; or nobody judged it
+        kind = {True: "right", False: "other"}.get(item.get("right", ""), "none")
     elif suite == "titles" or suite in _YES_NO:
         kind = {True: "right", False: "wrong"}.get(item.get("right", ""), "none")
     elif suite == "extract":

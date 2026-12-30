@@ -62,6 +62,7 @@ class Options:
     ask_sets: tuple[str, ...] = ("questions-relations.yaml",)
     questions: int = 120  # of facts.yaml, for reads and quote (``bench.facts``)
     again: int = 40  # of facts.yaml, those the first search misses
+    absent: int = 120  # of facts.yaml, asked with their document hidden
     marker: str | None = None  # the model that marks answers; none of those measured
     repeat: int = 1  # how often each model runs each suite (``stats``)
     confirm: str = ""  # what the questions kept aside are used for (``aside``)
