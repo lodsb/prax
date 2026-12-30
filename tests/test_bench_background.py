@@ -255,6 +255,12 @@ def test_facts_are_typed_as_the_reference_reader_did(
             con, store.Edge(f"P{i}", "paper", "uses", f"m{i}", "method"),
             source_doc=d, evidence=f"P{i} uses m{i}", producer="claude-sonnet-5",
         )  # fmt: skip
+    # what the reader only inferred is no reference
+    store.link(
+        con, store.Edge("P9", "paper", "uses", "guess", "method"),
+        source_doc=d, evidence="P9 may guess", producer="claude-sonnet-5",
+        confidence="INFERRED",
+    )  # fmt: skip
     sets = tmp_path / "sets"
     sets.mkdir()
     (sets / "extract.yaml").write_text(yaml.safe_dump({"reference": "claude-sonnet"}))
@@ -262,6 +268,8 @@ def test_facts_are_typed_as_the_reference_reader_did(
     def reply(system: str, user: str) -> str:
         shown = re.findall(r"^(\d+)\. ", user, re.MULTILINE)
         assert len(shown) == background.FACTS and "method" not in user
+        # the document's own type is said as the step says it
+        assert "(its own type: paper)" in user and "guess" not in user
         return "\n".join(
             f"{n}: paper -> {'method' if n != '1' else 'tool'}" for n in shown
         )

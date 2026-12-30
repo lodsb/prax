@@ -812,13 +812,14 @@ def facts_read_by(
 ) -> list[dict[str, Any]]:
     """The live, quoted facts of a producer whose name begins with
     ``producer`` in the open, live documents, each with its ends' names and
-    types; with ``dated``, those that say when they hold (``prax bench``,
-    the types and the control of the dated facts). Personal documents are
-    never in it."""
+    types and its confidence; with ``dated``, those that say when they hold
+    (``prax bench``, the types and the control of the dated facts). Personal
+    documents are never in it."""
     rows = con.execute(
         "SELECT x.id, x.source_doc AS doc, s.name AS src, s.type AS src_type, x.rel,"
-        " t.name AS dst, t.type AS dst_type, x.evidence, x.world_from, x.world_to"
-        " FROM edges x JOIN entities s ON s.id = x.src JOIN entities t ON t.id = x.dst"
+        " t.name AS dst, t.type AS dst_type, x.evidence, x.world_from, x.world_to,"
+        " x.confidence FROM edges x"
+        " JOIN entities s ON s.id = x.src JOIN entities t ON t.id = x.dst"
         " JOIN documents d ON d.id = x.source_doc WHERE x.valid_to IS NULL"
         " AND x.evidence IS NOT NULL AND substr(x.producer, 1, length(?)) = ?"
         + (" AND x.world_from IS NOT NULL" if dated else "")

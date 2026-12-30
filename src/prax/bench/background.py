@@ -481,7 +481,8 @@ def types(con: sqlite3.Connection, spec: models.ModelSpec, o: Options) -> Score:
     reference = str(set_file(o, "extract.yaml").get("reference") or "")
     by: dict[int, list[dict[str, Any]]] = defaultdict(list)
     for f in store.facts_read_by(con, reference) if reference else []:
-        by[f["doc"]].append(f)
+        if f["confidence"] == "EXTRACTED":
+            by[f["doc"]].append(f)
     enough = [doc for doc, fs in by.items() if len(fs) >= FACTS]
     asked = _drawn(_enough(enough, f"facts of {reference!r}"), "types", o)
     for doc in asked[: _size("types", o)]:
@@ -495,7 +496,7 @@ def types(con: sqlite3.Connection, spec: models.ModelSpec, o: Options) -> Score:
                      "source_doc": doc}
                     for f in facts
                 ],
-                "docs": {str(doc): (_title(con, doc), "document")},
+                "docs": typing_pass.own_types(con, {doc}),
                 "domains": store.document_domains(con, doc) or [],
             }
         )  # fmt: skip

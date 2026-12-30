@@ -134,6 +134,13 @@ def parse_answer(text: str, count: int) -> dict[int, tuple[str, str]]:
 # ------------------------------------------------------------------ batches
 
 
+def own_types(con: Any, ids: set[int]) -> dict[int, tuple[str, str]]:
+    """Each document's title and own type, as the prompt says them. An item's
+    first thing is often its document, so the type has to be the graph's: a
+    paper called a document is answered as one."""
+    return {k: (v[0], v[1]) for k, v in _doc_titles(con, ids).items()}
+
+
 def batches(
     con: Any, *, limit: int | None = None, size: int = BATCH
 ) -> Iterable[Batch]:
@@ -161,12 +168,7 @@ def batches(
         if not (_placeholder(it["src"]) or _placeholder(it["dst"]))
         and whole.canonical_relation((it["rel"] or "").lower()) in whole.relations
     ]
-    docs = {
-        k: (v[0], v[1])
-        for k, v in _doc_titles(
-            con, {it["source_doc"] for it in items if it["source_doc"]}
-        ).items()
-    }
+    docs = own_types(con, {it["source_doc"] for it in items if it["source_doc"]})
     subset_of: dict[int, tuple[str, ...]] = {}
     for doc_id in docs:
         domains = store.document_domains(con, doc_id)
