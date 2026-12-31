@@ -293,7 +293,7 @@ function bindFigures(strip, chunks, docId) {
     param: "figpage",
     figures: true,
     follow: (it) => {
-      DOC_VIEW.pages.ensure(it.chunk_id);
+      docPages().ensure(it.chunk_id);
       const el = document.getElementById("chunk-" + it.chunk_id);
       if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
     },
@@ -408,27 +408,158 @@ function renderReference(c) {
 // for this block alone (PAGE_OF has the page's slug; the view fills it).
 const PAGE_OF = {};
 const ASKING_OF = {};  // doc id -> the block ids the pass is answering now
-// The document view's click handlers are bound once, on the view, and
-// read the current render's state from here: a listener added inside
-// the view function would be added again on every re-render (the change
-// poll re-renders the view every ten seconds while the store moves).
-const DOC_VIEW = { pages: null, player: null };
+// The document view's click handlers are bound once, on the view: a
+// listener added inside the view function would be added again on every
+// re-render. What a render made is read off the page itself, never kept
+// in a variable: a refresh draws a twin of the page and may throw it away
+// (boot.js), and a variable then held the twin's.
+const docPages = () => { const b = view.querySelector(".doc-body"); return b ? b.pages : null; };
+const docPlayer = () => view.querySelector("#doc-player");
 // outline links, the figure strip, in-text citation markers: chunks
 // render as the reader nears them, so the click is caught on the view
 view.addEventListener("click", (e) => {
   const a = e.target.closest("a[data-scroll]");
-  if (!a || !DOC_VIEW.pages) return;
+  if (!a || !docPages()) return;
   e.preventDefault();
-  DOC_VIEW.pages.ensure(Number(a.dataset.scroll));
+  docPages().ensure(Number(a.dataset.scroll));
   const el = document.getElementById("chunk-" + a.dataset.scroll);
   if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
 });
 // a moment link seeks the page's player instead of leaving the page
 view.addEventListener("click", (e) => {
   const a = e.target.closest("a.moment");
-  if (!a || !DOC_VIEW.player || !DOC_VIEW.player.isConnected) return;
+  if (!a || !docPlayer()) return;
   e.preventDefault();
-  playerSeek(DOC_VIEW.player, Number(a.dataset.t));
+  playerSeek(docPlayer(), Number(a.dataset.t));
+});
+
+// The search inside the document: over the chunks the page holds, so it
+// finds what is not drawn yet, which the browser's own find does not. The
+// query outlives a refresh of the page; another document starts empty.
+const FIND = { doc: "", q: "", at: -1, ids: [], all: true };
+function finderHtml() {
+  return `<form class="doc-find" role="search">
+    <input type="search" id="doc-find-q" placeholder="search in this document…" aria-label="search in this document" title="every word must stand in the passage; &quot;in quotes&quot; is a phrase; / comes here, Enter goes on, Shift+Enter back, Esc clears" autocomplete="off" spellcheck="false">
+    <span class="doc-find-count muted" role="status"></span>
+    <button type="button" class="linkish" data-find="-1" aria-label="previous passage" hidden>↑</button>
+    <button type="button" class="linkish" data-find="1" aria-label="next passage" hidden>↓</button>
+  </form>`;
+}
+function findShow() {
+  const form = view.querySelector(".doc-find");
+  if (!form) return;
+  const n = FIND.ids.length;
+  const some = n && !FIND.all ? " · not all the words in one passage" : "";
+  form.querySelector(".doc-find-count").textContent = !FIND.q.trim() ? "" : !n ? "nothing found" : `${FIND.at >= 0 ? `${FIND.at + 1} of ${n}` : `${n} found`}${some}`;
+  form.querySelectorAll("[data-find]").forEach((b) => { b.hidden = !n; });
+  view.querySelectorAll(".found-here").forEach((el) => el.classList.remove("found-here"));
+  const here = document.getElementById("chunk-" + FIND.ids[FIND.at]);
+  if (here) here.classList.add("found-here");
+  findPaint();
+}
+// The words found, marked where they are drawn: as ranges the browser
+// paints (CSS custom highlights), so no text or formula is rebuilt for it.
+// A browser without them still marks the passage.
+function findRanges(el, terms) {
+  const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  let text = "";
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) { nodes.push([text.length, n]); text += n.data; }
+  const place = (i) => { let k = nodes.length - 1; while (nodes[k][0] > i) k--; return [nodes[k][1], i - nodes[k][0]]; };
+  return findSpans(text, terms).map(([a, b]) => {
+    const r = document.createRange();
+    r.setStart(...place(a));
+    const [node, off] = place(b - 1);
+    r.setEnd(node, off + 1);
+    return r;
+  });
+}
+const findBody = (id) => { const el = document.getElementById("chunk-" + id); return el ? el.querySelector(".chunk-body") || el : null; };
+function findPaint() {
+  if (!window.Highlight || !CSS.highlights) return;
+  CSS.highlights.delete("doc-find");
+  const terms = findTerms(FIND.q);
+  if (!terms.length) return;
+  const all = new Highlight();
+  for (const id of FIND.ids) {
+    const el = findBody(id);
+    if (el) findRanges(el, terms).forEach((r) => all.add(r));
+  }
+  CSS.highlights.set("doc-find", all);
+}
+function findRun() {
+  const pages = docPages();
+  const got = findChunks(pages ? pages.chunks : [], findTerms(FIND.q));
+  FIND.ids = got.ids;
+  FIND.all = got.all;
+  FIND.at = Math.min(FIND.at, FIND.ids.length - 1);
+}
+function findGo(step) {
+  const n = FIND.ids.length;
+  if (!n || !docPages()) return;
+  FIND.at = FIND.at < 0 ? (step > 0 ? 0 : n - 1) : (FIND.at + step + n) % n;
+  docPages().ensure(FIND.ids[FIND.at]);
+  const el = findBody(FIND.ids[FIND.at]);
+  const fold = el && el.closest("details");
+  if (fold) fold.open = true;
+  findShow();
+  if (!el) return;
+  const word = findRanges(el, findTerms(FIND.q)).find((r) => r.getClientRects().length);  // not one a fold hides
+  const box = (word || el).getBoundingClientRect();
+  window.scrollTo({ top: window.scrollY + box.top - window.innerHeight * .38 });
+}
+function findType(q) {
+  FIND.doc = view.dataset.route;
+  FIND.q = q;
+  FIND.at = -1;
+  findRun();
+  if (FIND.ids.length) findGo(1); else findShow();
+}
+let findTimer = 0;
+view.addEventListener("input", (e) => {
+  if (e.target.id !== "doc-find-q") return;
+  clearTimeout(findTimer);
+  // one letter on the way to a word would mark half the page; Enter asks for it
+  findTimer = setTimeout(() => findType(/^\s*\w\s*$/.test(e.target.value) ? "" : e.target.value), 150);
+});
+view.addEventListener("keydown", (e) => {
+  if (e.target.id !== "doc-find-q") return;
+  if (e.key === "Enter") {
+    e.preventDefault();
+    clearTimeout(findTimer);
+    if (e.target.value !== FIND.q) findType(e.target.value); else findGo(e.shiftKey ? -1 : 1);
+  } else if (e.key === "Escape") {
+    e.preventDefault();
+    clearTimeout(findTimer);
+    e.target.value = "";
+    findType("");
+  }
+});
+view.addEventListener("submit", (e) => { if (e.target.closest(".doc-find")) e.preventDefault(); });
+view.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-find]");
+  if (b) findGo(Number(b.dataset.find));
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || e.target.closest("input, textarea, select, canvas, dialog, [contenteditable]")) return;
+  const box = document.getElementById("doc-find-q");
+  if (box) { e.preventDefault(); box.focus(); box.select(); }
+});
+// boot.js says when a page is drawn or was refreshed: the query comes back
+view.addEventListener("drawn", () => {
+  const box = document.getElementById("doc-find-q");
+  const doc = box ? view.dataset.route : "";
+  if (doc !== FIND.doc) Object.assign(FIND, { doc, q: "", at: -1, ids: [], all: true });
+  const top = document.querySelector(".top");  // the masthead stays in view, one line high or two
+  if (box && top) box.form.style.setProperty("--doc-find-top", `${top.offsetHeight}px`);
+  if (box && FIND.q) {
+    if (document.activeElement !== box) box.value = FIND.q;
+    const here = FIND.ids[FIND.at];
+    findRun();
+    FIND.at = FIND.ids.indexOf(here);
+    if (FIND.at >= 0) docPages().ensure(here);
+    findShow();
+  } else findPaint();
 });
 // An ask block's "ask now / ask again / answer anew": the questions pass
 // for that block alone, as a job; the page gets a new revision. Bound
@@ -808,15 +939,13 @@ async function viewDoc(id, p) {
   ${meta.video ? playerHtml(doc, chunks, meta) : mediaHtml(doc, meta)}
   <div class="doc-layout">
     <aside class="doc-outline">${outline(chunks)}</aside>
-    <div class="doc-body">${pictureHtml(doc, meta, isImage, offline)}${chunks.length ? "" : `<p class="muted">No text yet.${isImage && !doc.places ? " Describe it with <code>parse_pending.py --ids " + doc.id + " --extractor claude-vision</code>." : ""}</p>`}<div class="doc-more" hidden></div></div>
+    <div class="doc-body">${chunks.length ? finderHtml() : ""}${pictureHtml(doc, meta, isImage, offline)}${chunks.length ? "" : `<p class="muted">No text yet.${isImage && !doc.places ? " Describe it with <code>parse_pending.py --ids " + doc.id + " --extractor claude-vision</code>." : ""}</p>`}<div class="doc-more" hidden></div></div>
     <aside class="doc-context" id="doc-context"><p class="muted">Loading context…</p></aside>
   </div>`;
-  const pages = pagedBody(view.querySelector(".doc-body"), chunks, highlight, doc, hasMaths(doc, chunks), referenceLinks(chunks));
-  DOC_VIEW.pages = pages;  // for the click handlers bound once below
+  view.querySelector(".doc-body").pages = pagedBody(view.querySelector(".doc-body"), chunks, highlight, doc, hasMaths(doc, chunks), referenceLinks(chunks));
   bindPlacesRetry(view, doc);
   bindFaces(view, doc);
   const player = view.querySelector("#doc-player");
-  DOC_VIEW.player = player;
   if (player) {
     const play = player.querySelector("#player-play");
     if (play) play.addEventListener("click", () => playerLoad(player, p.t ? Number(p.t) : 0));
@@ -961,24 +1090,25 @@ function pagedBody(body, chunks, highlight, doc, maths, cites) {
     more.hidden = left <= 0;
     if (left > 0) more.innerHTML = `<span class="muted">${left.toLocaleString()} more chunks below</span> <button type="button" class="linkish doc-all">show all</button>`;
   };
+  const renderMore = (n) => { renderTo(n); findPaint(); };  // what is searched for is marked in the new part too
   const ensure = (chunkId) => {
     const at = chunks.findIndex((c) => c.chunk_id === chunkId);
-    if (at >= rendered) renderTo(at + Math.floor(DOC_PAGE / 2));
+    if (at >= rendered) renderMore(at + Math.floor(DOC_PAGE / 2));
   };
   const first = highlight ? chunks.findIndex((c) => c.chunk_id === highlight) : -1;
   renderTo(Math.max(DOC_PAGE, first + Math.floor(DOC_PAGE / 2)));
   more.addEventListener("click", (e) => {
-    if (e.target.classList.contains("doc-all")) renderTo(chunks.length);
+    if (e.target.classList.contains("doc-all")) renderMore(chunks.length);
   });
   if ("IntersectionObserver" in window) {
     const watch = new IntersectionObserver((entries) => {
-      if (entries.some((en) => en.isIntersecting) && !more.hidden) renderTo(rendered + DOC_PAGE);
+      if (entries.some((en) => en.isIntersecting) && !more.hidden) renderMore(rendered + DOC_PAGE);
     }, { rootMargin: "800px 0px" });
     watch.observe(more);
   } else {
     renderTo(chunks.length);
   }
-  return { ensure, renderTo };
+  return { ensure, chunks };
 }
 
 function put(path, body) { return send("PUT", path, body); }

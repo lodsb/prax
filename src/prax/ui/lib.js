@@ -1071,7 +1071,7 @@ function queueRate(demand, name) {
 // When a document was published, as its source says (meta.published:
 // date, precision, by), with what said so on hover; a record's own date
 // (meta.date) when the published pass has not run yet.
-const PUBLISHED_BY = { human: "set by hand", record: "its record (Zotero)", paper: "the paper's page", citation: "the page's citation tags", jsonld: "the page's schema.org markup", arxiv: "its arXiv id", generic: "the page's article tags", "first-page": "its first page, read by a model" };
+const PUBLISHED_BY = { human: "set by hand", record: "its record (Zotero)", paper: "the paper's page", video: "the video's page", citation: "the page's citation tags", jsonld: "the page's schema.org markup", arxiv: "its arXiv id", generic: "the page's article tags", "first-page": "its first page, read by a model" };
 function publishedLabel(meta) {
   const p = (meta || {}).published;
   if (p && p.date) {
@@ -1374,6 +1374,74 @@ function pointerLinks(text) {
 }
 const isPointer = (q) => /^prax:\S+$/.test(String(q || "").trim());
 
+// The videos asked for (view-inbox.js, GET /videos): how far each channel
+// or playlist is, and what did not come with why.
+function videosPanel(q) {
+  if (!q || !(q.sources.length || Object.keys(q.counts).length)) return "";
+  const said = (c) => ["done", "waiting", "failed", "dropped"].filter((k) => c[k]).map((k) => `${Number(c[k]).toLocaleString()} ${k === "done" ? "here" : k}`).join(" · ");
+  const lists = q.sources.map((s) => `<li>${esc(s.title || s.url)} <span class="muted">${said(s.videos) || (s.state === "waiting" ? "to be listed next" : "nothing on it")}${s.follow ? " · looked at every day" : ""}${s.last_error ? ` · ${esc(s.last_error)}` : ""}</span></li>`);
+  const failed = q.videos.filter((v) => v.state === "failed");
+  return `<details class="videos-panel" open><summary>Videos: ${said(q.counts) || "none yet"}</summary>
+    ${lists.length ? `<ul>${lists.join("")}</ul>` : ""}
+    ${failed.length ? `<p>Did not come: <button type="button" class="linkish" id="videos-retry">try them again</button></p><ul>${failed.map((v) => `<li><a href="${esc(/^https?:/.test(v.url) ? v.url : "#")}" target="_blank" rel="noopener">${esc(v.title || v.url)}</a> <span class="muted">${esc(v.last_error || "")}</span></li>`).join("")}</ul>` : ""}
+    ${q.runs_here ? "" : `<p class="muted">Nothing fetches them here: <code>videos: {}</code> under <code>run:</code> in prax.yaml.</p>`}
+  </details>`;
+}
+// A YouTube address the videos role takes: a video, a playlist, a channel.
+const isVideoAddress = (url) => /^https?:\/\/((www|m|music)\.)?(youtu\.be\/|youtube\.com\/(watch|shorts\/|live\/|embed\/|playlist|@|channel\/|c\/|user\/))/i.test(String(url || "").trim());
+
+// The document page's own search (view-doc.js): the words of a query, a
+// "quoted phrase" one term, folded so that case and accents do not matter.
+// `at` says where each folded character came from: a letter may fold to
+// none (a combining accent) or to two.
+function foldText(text) {
+  const s = String(text || "");
+  let out = "";
+  const at = [];
+  for (let i = 0; i < s.length; i++) {
+    const f = /\s/.test(s[i]) ? " " : s[i].normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    if (f === " " && out.endsWith(" ")) continue;  // a run of space is one
+    for (const ch of f) { out += ch; at.push(i); }
+  }
+  return { text: out, at };
+}
+function findTerms(q) {
+  const terms = [];
+  for (const m of String(q || "").matchAll(/["“„]([^"“”„]+)["”“]?|(\S+)/g)) {
+    const t = foldText(m[1] || m[2]).text.trim();
+    if (t && !terms.includes(t)) terms.push(t);
+  }
+  return terms;
+}
+// The chunks that hold every term, in the document's order; when none
+// does, those that hold any (`all` false). A link's target is not text: a
+// figure's hash would answer to "ad".
+function findChunks(chunks, terms) {
+  if (!terms.length) return { ids: [], all: true };
+  const texts = (chunks || []).map((c) => [c.chunk_id, foldText(String(c.text || "").replace(/\]\([^)\s]*\)/g, "]")).text]);
+  const every = texts.filter(([, t]) => terms.every((w) => t.includes(w)));
+  if (every.length || terms.length === 1) return { ids: every.map(([id]) => id), all: true };
+  return { ids: texts.filter(([, t]) => terms.some((w) => t.includes(w))).map(([id]) => id), all: false };
+}
+// Where the terms stand in a text as shown: [start, end) in its own
+// characters, in order, none overlapping.
+function findSpans(text, terms) {
+  const f = foldText(text);
+  const found = [];
+  for (const w of terms) {
+    for (let i = f.text.indexOf(w); i >= 0; i = f.text.indexOf(w, i + w.length)) found.push([i, i + w.length]);
+  }
+  found.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+  const out = [];
+  let end = 0;
+  for (const [a, b] of found) {
+    if (a < end) continue;
+    out.push([f.at[a], f.at[b - 1] + 1]);
+    end = b;
+  }
+  return out;
+}
+
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { pointerRoute, pointerLinks, isPointer, moduleOptions, fixLabel,esc, parseHash, headingPath, norm, locateChunk, citeLinks, mathSpans, figureItems, pageWindow, pagerHtml, pictureSrc, pictureLine, galleryHtml, viewerStep, viewerHtml, pictureOrWord, pictureSetOf, referenceLinks, citeMarkers, askInterior, askBlockMarkers, nextAskId, upPanel, waitingList, chunkTarget, forwardTo, publishedLabel, licenceLabel, licenceSection, staleNote, versionsLine, foldedVersions, staleSources, dateLine, mb, spendPanel, regionList, regionPage, regionName, regionLine, propertiesHtml, labelList, genreRow, versionRow, eventRow, eventDays, burstLabel, timelineRows, facesWords, faceBox, pictureFaceRow, faceCounts, faceTile, faceGroupRow, faceMatchRow, personValue, personChoices, personChoice, personEditHtml, peopleTable, personOther, personRelation, personHtml, nameDiff, pairRow, foreignRow, mediaKinds, mediaGroupRow, mediaCrumbs, sameRule, suspectRow, cleanupRules, cleanupPreview, cleanupRuns, tokensTable, tokenSecret, privateRules, splitRow, mergeRow, entitySide, usd, waitingNote, domainChips, asideLine, ingredientsBox, amount, languageName, queueRate, checksBox, hashUnit, regionHue, strongLinks, placeLabels, neighbourToward };
+  module.exports = { videosPanel, isVideoAddress, foldText, findTerms, findChunks, findSpans, pointerRoute, pointerLinks, isPointer, moduleOptions, fixLabel,esc, parseHash, headingPath, norm, locateChunk, citeLinks, mathSpans, figureItems, pageWindow, pagerHtml, pictureSrc, pictureLine, galleryHtml, viewerStep, viewerHtml, pictureOrWord, pictureSetOf, referenceLinks, citeMarkers, askInterior, askBlockMarkers, nextAskId, upPanel, waitingList, chunkTarget, forwardTo, publishedLabel, licenceLabel, licenceSection, staleNote, versionsLine, foldedVersions, staleSources, dateLine, mb, spendPanel, regionList, regionPage, regionName, regionLine, propertiesHtml, labelList, genreRow, versionRow, eventRow, eventDays, burstLabel, timelineRows, facesWords, faceBox, pictureFaceRow, faceCounts, faceTile, faceGroupRow, faceMatchRow, personValue, personChoices, personChoice, personEditHtml, peopleTable, personOther, personRelation, personHtml, nameDiff, pairRow, foreignRow, mediaKinds, mediaGroupRow, mediaCrumbs, sameRule, suspectRow, cleanupRules, cleanupPreview, cleanupRuns, tokensTable, tokenSecret, privateRules, splitRow, mergeRow, entitySide, usd, waitingNote, domainChips, asideLine, ingredientsBox, amount, languageName, queueRate, checksBox, hashUnit, regionHue, strongLinks, placeLabels, neighbourToward };
 }

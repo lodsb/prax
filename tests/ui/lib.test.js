@@ -912,3 +912,50 @@ test("pairRow: an acronym of rival meanings is asked as a rule's question, not a
   assert.match(row, /50% of its definitions/);
   assert.doesNotMatch(row, /The model said/);
 });
+
+test("findTerms: words and quoted phrases, folded, each once", () => {
+  assert.deepEqual(lib.findTerms('  Größe "Delay  Line" größe '), ["große", "delay line"]);
+  assert.deepEqual(lib.findTerms("„all pass“ Café"), ["all pass", "cafe"]);
+  assert.deepEqual(lib.findTerms(' "" '), ['""']);
+  assert.deepEqual(lib.findTerms(null), []);
+});
+
+test("findChunks: every word in one passage, else any of them; a link's target is no text", () => {
+  const chunks = [
+    { chunk_id: 1, text: "A feedback\ndelay network." },
+    { chunk_id: 2, text: "The DELAY line; ![a plot](figure:feedbac0feedback)" },
+    { chunk_id: 3, text: null },
+  ];
+  assert.deepEqual(lib.findChunks(chunks, lib.findTerms("delay feedback")), { ids: [1], all: true });
+  assert.deepEqual(lib.findChunks(chunks, lib.findTerms('"feedback delay"')), { ids: [1], all: true });
+  assert.deepEqual(lib.findChunks(chunks, lib.findTerms("plot network")), { ids: [1, 2], all: false });
+  assert.deepEqual(lib.findChunks(chunks, lib.findTerms("reverb")), { ids: [], all: true });
+  assert.deepEqual(lib.findChunks(chunks, []), { ids: [], all: true });
+});
+
+test("findSpans: where the words stand in the text as shown", () => {
+  const cut = (text, q) => lib.findSpans(text, lib.findTerms(q)).map(([a, b]) => text.slice(a, b));
+  assert.deepEqual(cut("Cafe\u0301 und CAFÉ", "café"), ["Cafe", "CAFÉ"]);
+  assert.deepEqual(cut("a delay \n line, a Delay line", '"delay line"'), ["delay \n line", "Delay line"]);
+  assert.deepEqual(cut("delayline", "delay delayline"), ["delayline"]);
+  assert.deepEqual(cut("nothing here", "delay"), []);
+});
+
+test("videosPanel: the lists with their counts, and what did not come", () => {
+  assert.equal(lib.videosPanel(null), "");
+  assert.equal(lib.videosPanel({ counts: {}, sources: [], videos: [] }), "");
+  const html = lib.videosPanel({
+    runs_here: true, counts: { done: 1200, failed: 1 },
+    sources: [{ title: "Some <talks>", url: "u", videos: { done: 1200 }, state: "listed", follow: 1 }],
+    videos: [{ state: "failed", title: "A & b", url: "javascript:alert(1)", last_error: "Private video" }],
+  });
+  assert.match(html, /1,200 here · 1 failed/);
+  assert.match(html, /Some &lt;talks&gt;.*looked at every day/);
+  assert.match(html, /href="#"[^>]*>A &amp; b<\/a>.*Private video/);
+  assert.doesNotMatch(html, /javascript:|run:/);
+});
+
+test("isVideoAddress: what the videos role takes", () => {
+  for (const u of ["https://youtu.be/abc", "https://www.youtube.com/@some-talks", "https://m.youtube.com/watch?v=x", "https://youtube.com/playlist?list=1"]) assert.ok(lib.isVideoAddress(u), u);
+  for (const u of ["https://example.org/youtube.com/watch", "https://www.youtube.com/feed/history", "", null]) assert.ok(!lib.isVideoAddress(u), String(u));
+});

@@ -116,7 +116,7 @@ async function render(opts) {
   const key = `${r.name}/${r.arg || ""}`;
   quiet = !!(opts && opts.keepScroll) && view.dataset.route === key;  // the same page, refreshed in place
   view.dataset.route = key;
-  try { return await drawRoute(r); } finally { quiet = false; drawn = view.innerHTML; }
+  try { return await drawRoute(r); } finally { quiet = false; drawn = view.innerHTML; view.dispatchEvent(new Event("drawn")); }
 }
 
 // A fold is known by its summary with its numbers left out, and by which
@@ -177,6 +177,7 @@ async function refreshInPlace() {
   next.remove();
   drawn = html;
   restoreState(shown, state);
+  shown.dispatchEvent(new Event("drawn"));
   return true;
 }
 
