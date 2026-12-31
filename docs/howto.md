@@ -2567,6 +2567,8 @@ The ways in:
   then the provider's embed. Every passage's moment is a link that
   seeks it. A search hit or an ask's source says "at 12:34" where a
   paper's would say "p. 7".
+- **A YouTube video, playlist or whole channel, without a browser**
+  (`prax videos`, below).
 - **Claude Code.** The `capture_url` MCP tool.
 - **The drop folder** `data/inbox/`. The door consumes it by itself
   while it runs, every `PRAX_INBOX_SCAN` seconds (20 by default; 0
@@ -2661,6 +2663,75 @@ it asks before it sends, so a second run over ten thousand files costs
 ten requests, not ten thousand uploads. An uploaded PDF shows "pending" in the Inbox view until a
 worker has been over it, or "no text found" when every extractor tried
 and found none. The view refreshes itself while something is pending.
+
+### Finding a word inside one document
+
+The document page has a search box of its own above the text ("/" goes to
+it). It finds the passages that hold every word you typed, whatever their
+case or accents; words "in quotes" are a phrase. When no passage holds all
+of them it shows those with any, and says so. Enter goes to the next
+passage, Shift+Enter back, Esc clears. It covers the whole document,
+including parts the page has not drawn yet, which the browser's own find
+misses.
+
+### Videos and whole channels: `prax videos`
+
+    prax videos https://www.youtube.com/watch?v=…       # one video
+    prax videos https://www.youtube.com/@audiodevcon    # everything on a channel
+    prax videos --follow https://www.youtube.com/@…     # and what is new, every day
+    prax videos                                         # how far it is
+    prax videos --failed                                # what did not come, and why
+    prax videos --retry                                 # try those again
+    prax videos --again https://youtu.be/…              # replace the copy held
+    prax videos --drop-list 2                           # give up a list
+
+The Inbox page takes the same addresses in its "Fetch" box and shows how
+far each list is. The extension's "send this tab" on a watch page asks
+here first, and captures the page itself only when no host fetches videos.
+
+The host needs yt-dlp, ffmpeg and a JavaScript runtime (Node 22 or Deno),
+and a role in `prax.yaml`:
+
+    uv tool install "yt-dlp[default]"
+    sudo apt install ffmpeg
+
+    run:
+      videos: {}
+
+The role is a worker of one step (`prax work --steps videos`), a process
+of its own, so a long film never holds up the other steps. It fetches one
+video at a time:
+
+1. The captions, one track (`capture.videos.choose_track`): a person's, in
+   the library's language, the one spoken, or any; else the automatic one
+   of what was spoken. A video without any is kept with its pictures alone.
+2. The film without its sound, at 720 lines, into `videos/` in the data
+   directory. Its key frames are compared, and a picture is kept where the
+   image has settled and is none of the last six (`moments`): at most two a
+   minute and 150 a video. The film is then deleted.
+3. The document, in the shape the extension sends. The polish step, the
+   vision pass and the player follow as for a capture.
+
+A list's next video is handed out only while fewer than four readings of
+videos wait (`store.VIDEOS_AHEAD`), so a channel of hundreds takes days and
+the other captures are still read between its talks. A video asked for by
+itself does not wait. Shorts, and what is live or still to come, are left
+out of a channel.
+
+| What happens | What the step does |
+|---|---|
+| the site refuses prax (429, a bot check) | rests 1 hour, then 2, 4, 8, 12; no try is counted |
+| the video is private or gone | failed at once |
+| anything else | tried again after 1, 6, 24 and 72 hours, then failed |
+| four videos in a row fail | rests as for a refusal: yt-dlp is probably out of date (`uv tool upgrade yt-dlp`) |
+
+YouTube changes and yt-dlp follows, so upgrade it when videos stop
+coming; it is no dependency of prax. No account is used. Settings, all
+optional: `videos.pause_seconds` between two videos (60),
+`videos.height` (720), and `videos.command`, the yt-dlp to run when it is
+neither on the PATH nor in `~/.local/bin`. Whether you may keep a copy is
+between you and the site: YouTube's terms allow downloads only where it
+offers them.
 
 ### The reader a PDF gets by itself
 

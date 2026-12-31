@@ -280,13 +280,16 @@ def test_the_figures_backlog_is_asked_for_a_slice_at_a_time(
     ]
     # a caption no picture stands behind: no reading will change it
     _pdf_with(con, "captions", "\n\nFigure 3: a plot the extractor lost.\n")
+    # a capture's own reading waits all the time and holds up no night
+    fresh = _pdf_with(con, "fresh", f"\n\n![Fig. 9. New.](figure:{'e' * 64})\n")
+    store.request_reading(con, fresh, "figures", by="door")
     got = start_figures(con, 2)
     assert got["requested"] == 2
     assert set(store.waiting_readings(con)) == {"figures"}
     # the next night, with that slice still waiting: nothing more
     assert start_figures(con, 2)["requested"] == 0
     asked = {r["doc_id"] for r in store.reading_requests(con, limit=None)}
-    assert asked == set(pictured[:2])
+    assert asked == {*pictured[:2], fresh}
     assert store.last_job(con, "figures") is not None
 
     # the first could not be read (its picture is not in the original), the
@@ -305,7 +308,7 @@ def test_the_figures_backlog_is_asked_for_a_slice_at_a_time(
     )
     assert start_figures(con, 2)["requested"] == 1
     waiting = {r["doc_id"] for r in store.reading_requests(con, state="requested")}
-    assert waiting == {pictured[2]}
+    assert waiting == {pictured[2], fresh}
     # a new text of it is tried again
     assert store.tried_on_this_text(con, "figures") == {pictured[0], pictured[1]}
     con.execute(

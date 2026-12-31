@@ -508,6 +508,14 @@ reference `docs/ask.md`.
   the UI shows, `meta.parser` naming the parser. The frames are
   figures, read by the vision pass like any. A re-index keeps the
   chunks whose text did not change, and their vectors.
+- A video asked for by its address is fetched by the `videos` role
+  (`prax.steps.videos`, a worker of that one step; `prax.capture.videos`),
+  not by a browser: yt-dlp, run as a program and never imported, gives the
+  captions and the film, whose settled pictures are kept and whose file is
+  deleted. The queue is the `videos` and `video_sources` tables (migration
+  81), one row a video for good. A site's refusal rests the step and costs
+  the video no try; a list's videos wait for the readings of the ones
+  before (`store.VIDEOS_AHEAD`). No account's cookies are ever used.
 - A recording's text is its transcript (the `transcribe` step,
   `prax.ml.speech`, AQ stage 4): timed lines in the video's shape, so a
   passage carries its moment. Only speech and singing are read for
@@ -596,7 +604,7 @@ reference `docs/ask.md`.
   change otherwise fails identically for ever, doing no work and
   growing (519 passes in three hours, 2026-09-24).
 - What a host *runs* is configuration too. `run:` names which of
-  prax's roles (llama-server, a reranker, the door, the worker) this
+  prax's roles (llama-server, a reranker, the door, the worker, `videos`) this
   host keeps alive, and `prax up` (`prax.host.up`) keeps them so. The
   operating system's only job is one login entry that starts `prax up`
   (`prax.host.autostart`). On a desktop the tray icon of `prax.host.tray` goes

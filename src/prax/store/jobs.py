@@ -22,6 +22,7 @@ from .base import (
     _INDEX_LOCK,
     _NOW,
     LIST_PAGE,
+    LIVE,
     NotFound,
     _indexes,
     _reading,
@@ -562,3 +563,377 @@ def finish_request(
         f"SELECT {REQUEST_FIELDS} FROM capture_requests WHERE id = ?", (request_id,)
     ).fetchone()
     return _request_row(got)
+
+
+# ---------------------------------------------------------------- videos
+# What the `videos` role fetches (migration 81, prax.capture.videos): the
+# addresses that name many (a channel, a playlist) and the videos.
+
+VIDEO_TRIES = 5  # failed tries of one video before it is failed for good
+VIDEO_WAIT_HOURS = (1, 6, 24, 72)  # after the first failed try, the second, …
+FOLLOW_HOURS = 24  # a followed source is listed again after this long
+# readings of fetched videos that may wait before the next one of a list
+# is handed out: a channel arrives at the pace its pictures are read, and
+# never stands in front of the library's other work by the hundred
+VIDEOS_AHEAD = 4
+
+
+def _later(hours: float) -> str:
+    from datetime import timedelta
+
+    return (datetime.now(UTC) + timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _listed(text: str | None) -> list[str] | None:
+    return json.loads(text) if text else None
+
+
+def _as_json(items: list[str] | None) -> str | None:
+    return json.dumps(items) if items else None
+
+
+def _video_row(row: sqlite3.Row) -> dict[str, Any]:
+    out = dict(row)
+    out["domains"], out["tags"] = _listed(out["domains"]), _listed(out["tags"])
+    return out
+
+
+def _videos_held(con: sqlite3.Connection) -> dict[tuple[str, str], int]:
+    """The live documents that are videos, by site and id there; the newest
+    of a video held twice."""
+    return {
+        (str(r[0]), str(r[1])): int(r[2])
+        for r in con.execute(
+            "SELECT json_extract(meta, '$.video.provider'),"
+            " json_extract(meta, '$.video.id'), id FROM documents"
+            f" WHERE json_extract(meta, '$.video.id') IS NOT NULL AND {LIVE}"
+            " ORDER BY id"
+        )
+    }
+
+
+@_serialized
+def add_video_source(
+    con: sqlite3.Connection,
+    url: str,
+    *,
+    domains: list[str] | None = None,
+    tags: list[str] | None = None,
+    by: str | None = None,
+    follow: bool = False,
+) -> dict[str, Any]:
+    """An address that names many videos, to be listed (again) now. Asked
+    again it keeps one row; domains and tags given now replace the old."""
+    con.execute(
+        "INSERT INTO video_sources (url, domains, tags, by, follow)"
+        " VALUES (?, ?, ?, ?, ?) ON CONFLICT(url) DO UPDATE SET"
+        " domains = COALESCE(excluded.domains, domains),"
+        " tags = COALESCE(excluded.tags, tags), follow = excluded.follow,"
+        " state = 'waiting', tries = 0, last_error = NULL, next_at = NULL",
+        (url, _as_json(domains), _as_json(tags), by, int(follow)),
+    )
+    con.commit()
+    row = con.execute("SELECT * FROM video_sources WHERE url = ?", (url,)).fetchone()
+    return _video_row(row)
+
+
+@_serialized
+def want_videos(
+    con: sqlite3.Connection,
+    entries: list[dict[str, Any]],
+    *,
+    source_id: int | None = None,
+    domains: list[str] | None = None,
+    tags: list[str] | None = None,
+    by: str | None = None,
+    again: bool = False,
+) -> dict[str, Any]:
+    """Ask for videos (``site``, ``key``, ``url``, and ``title`` and
+    ``duration`` where known): how many were ``added``, are ``held`` by the
+    library already or ``known`` to the queue, and the queue's ``ids``.
+    ``again`` asks for a held one too, whose new copy replaces the old, and
+    for one that failed or was dropped."""
+    held = _videos_held(con)
+    out: dict[str, Any] = {"added": 0, "held": 0, "known": 0, "ids": []}
+    for e in entries:
+        site, key = str(e["site"]), str(e["key"])
+        row = con.execute(
+            "SELECT id, state FROM videos WHERE site = ? AND key = ?", (site, key)
+        ).fetchone()
+        have = held.get((site, key))
+        if have is not None and not again:
+            out["held"] += 1
+            out["doc_id"] = have
+            continue
+        if row is not None and not again and row["state"] != "done":
+            out["known"] += 1
+            out["ids"].append(int(row["id"]))
+            continue
+        cur = con.execute(
+            "INSERT INTO videos (site, key, url, title, duration, source_id,"
+            " domains, tags, by, again) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            " ON CONFLICT(site, key) DO UPDATE SET state = 'waiting', tries = 0,"
+            " last_error = NULL, next_at = NULL, done_at = NULL,"
+            " again = excluded.again, by = excluded.by,"
+            " domains = COALESCE(excluded.domains, domains),"
+            " tags = COALESCE(excluded.tags, tags) RETURNING id",
+            (
+                site,
+                key,
+                str(e["url"]),
+                e.get("title"),
+                int(e["duration"]) if e.get("duration") else None,
+                source_id,
+                _as_json(domains),
+                _as_json(tags),
+                by,
+                int(again),
+            ),
+        )
+        out["ids"].append(int(cur.fetchone()[0]))
+        out["added"] += 1
+    con.commit()
+    return out
+
+
+@_reading
+def next_video_source(con: sqlite3.Connection) -> dict[str, Any] | None:
+    """The source to list now: one asked for, or a followed one whose day
+    has come round."""
+    row = con.execute(
+        "SELECT * FROM video_sources WHERE (state = 'waiting' OR"
+        " (state = 'listed' AND follow = 1)) AND coalesce(next_at, '') <= ?"
+        " ORDER BY state = 'listed', id LIMIT 1",
+        (now(),),
+    ).fetchone()
+    return _video_row(row) if row else None
+
+
+@_reading
+def next_videos(con: sqlite3.Connection, limit: int = 1) -> list[dict[str, Any]]:
+    """The videos to fetch next: those a person asked for one by one, then
+    the lists' in their order. A list's videos wait while ``VIDEOS_AHEAD``
+    readings of videos do."""
+    behind = con.execute(
+        "SELECT count(*) FROM readings r JOIN documents d ON d.id = r.doc_id"
+        " WHERE r.state = 'requested' AND r.extractor IN ('figures', 'polish')"
+        " AND json_extract(d.meta, '$.video') IS NOT NULL"
+    ).fetchone()[0]
+    rows = con.execute(
+        "SELECT * FROM videos WHERE state = 'waiting' AND coalesce(next_at, '') <= ?"
+        " AND (source_id IS NULL OR ?) ORDER BY source_id IS NOT NULL, id LIMIT ?",
+        (now(), behind < VIDEOS_AHEAD, max(1, limit)),
+    ).fetchall()
+    return [_video_row(r) for r in rows]
+
+
+@_serialized
+def source_listed(
+    con: sqlite3.Connection,
+    source_id: int,
+    *,
+    found: int | None = None,
+    title: str | None = None,
+    error: str | None = None,
+    gone: bool = False,
+    wait_hours: float | None = None,
+) -> None:
+    """A source's list was read (``found``), or could not be (``error``):
+    tried again later, and failed for good after ``VIDEO_TRIES`` or when
+    it is ``gone``; put off for ``wait_hours`` as a video is."""
+    if error is None:
+        con.execute(
+            "UPDATE video_sources SET state = 'listed', tries = 0, last_error = NULL,"
+            f" listed_at = {_NOW}, next_at = ?, found = ?, title = COALESCE(?, title)"
+            " WHERE id = ?",
+            (_later(FOLLOW_HOURS), found, title, source_id),
+        )
+    elif wait_hours is not None:
+        con.execute(
+            "UPDATE video_sources SET next_at = ?, last_error = ? WHERE id = ?",
+            (_later(wait_hours), error[:500], source_id),
+        )
+    else:
+        row = con.execute(
+            "SELECT tries FROM video_sources WHERE id = ?", (source_id,)
+        ).fetchone()
+        if row is None:
+            raise NotFound(f"no video source {source_id}")
+        tries, state, next_at = _tried(int(row["tries"]), gone)
+        con.execute(
+            "UPDATE video_sources SET tries = ?, state = ?, next_at = ?,"
+            " last_error = ? WHERE id = ?",
+            (tries, state, next_at, error[:500], source_id),
+        )
+    con.commit()
+
+
+def _tried(tries: int, gone: bool) -> tuple[int, str, str]:
+    """After one more failed try: the count, the state, and the moment of
+    the next."""
+    tries += 1
+    failed = gone or tries >= VIDEO_TRIES
+    hours = VIDEO_WAIT_HOURS[min(tries, len(VIDEO_WAIT_HOURS)) - 1]
+    return tries, "failed" if failed else "waiting", _later(hours)
+
+
+@_serialized
+def video_done(
+    con: sqlite3.Connection,
+    video_id: int,
+    *,
+    doc_id: int | None = None,
+    title: str | None = None,
+    note: str | None = None,
+    error: str | None = None,
+    gone: bool = False,
+    wait_hours: float | None = None,
+) -> str:
+    """What became of a video: ``done`` with its document; a failed try
+    (``error``), tried again after a while and failed for good after
+    ``VIDEO_TRIES`` or at once when it is ``gone`` (private, taken down);
+    or put off for ``wait_hours`` with no try counted, when the site
+    refused prax and not the video. Returns the state it is in."""
+    row = con.execute(
+        "SELECT state, tries FROM videos WHERE id = ?", (video_id,)
+    ).fetchone()
+    if row is None:
+        raise NotFound(f"no video {video_id} in the queue")
+    if row["state"] == "dropped" and doc_id is None:
+        return "dropped"  # a person gave it up while it was tried
+    if doc_id is not None:
+        con.execute(
+            "UPDATE videos SET state = 'done', doc_id = ?, note = ?, again = 0,"
+            " title = COALESCE(?, title),"
+            f" last_error = NULL, next_at = NULL, done_at = {_NOW} WHERE id = ?",
+            (doc_id, note, title, video_id),
+        )
+        state = "done"
+    elif wait_hours is not None:
+        con.execute(
+            "UPDATE videos SET next_at = ?, last_error = ? WHERE id = ?",
+            (_later(wait_hours), (error or "")[:500], video_id),
+        )
+        state = "waiting"
+    else:
+        tries, state, next_at = _tried(int(row["tries"]), gone)
+        con.execute(
+            "UPDATE videos SET tries = ?, state = ?, next_at = ?, last_error = ?"
+            " WHERE id = ?",
+            (
+                tries,
+                state,
+                next_at,
+                (error or "it could not be fetched")[:500],
+                video_id,
+            ),
+        )
+    con.commit()
+    return state
+
+
+@_reading
+def get_video(con: sqlite3.Connection, video_id: int) -> dict[str, Any]:
+    """One row of the queue."""
+    row = con.execute("SELECT * FROM videos WHERE id = ?", (video_id,)).fetchone()
+    if row is None:
+        raise NotFound(f"no video {video_id} in the queue")
+    return _video_row(row)
+
+
+@_reading
+def earlier_copies(
+    con: sqlite3.Connection, site: str, key: str, doc_id: int
+) -> list[int]:
+    """The live documents of this video other than ``doc_id``: what a copy
+    fetched again replaces."""
+    return [
+        int(r[0])
+        for r in con.execute(
+            "SELECT id FROM documents WHERE json_extract(meta, '$.video.provider') = ?"
+            f" AND json_extract(meta, '$.video.id') = ? AND id <> ? AND {LIVE}",
+            (site, key, doc_id),
+        )
+    ]
+
+
+@_reading
+def video_queue(
+    con: sqlite3.Connection, *, state: str | None = None, limit: int = 20
+) -> dict[str, Any]:
+    """The queue as a person looks at it: a count a state, the sources with
+    theirs, and the videos of one state (the ones fetched last, the failed
+    with why)."""
+    counts = {
+        str(r[0]): int(r[1])
+        for r in con.execute("SELECT state, count(*) FROM videos GROUP BY 1")
+    }
+    sources = []
+    for r in con.execute("SELECT * FROM video_sources ORDER BY id").fetchall():
+        row = _video_row(r)
+        row["videos"] = {
+            str(s): int(n)
+            for s, n in con.execute(
+                "SELECT state, count(*) FROM videos WHERE source_id = ? GROUP BY 1",
+                (r["id"],),
+            )
+        }
+        sources.append(row)
+    order = "id" if state == "waiting" else "coalesce(done_at, next_at, asked_at) DESC"
+    rows = con.execute(
+        "SELECT * FROM videos WHERE state = coalesce(?, state)"
+        f" ORDER BY {order} LIMIT ?",
+        (state, max(1, min(limit, LIST_PAGE))),
+    ).fetchall()
+    return {
+        "counts": counts,
+        "sources": sources,
+        "videos": [_video_row(r) for r in rows],
+    }
+
+
+@_serialized
+def change_videos(
+    con: sqlite3.Connection,
+    action: str,
+    *,
+    video_id: int | None = None,
+    source_id: int | None = None,
+) -> int:
+    """``retry`` what failed or was dropped, or ``drop`` what waits: one
+    video, a source's, or all. A dropped source is not listed again.
+    Returns how many videos changed."""
+    if action not in ("retry", "drop"):
+        raise ValueError(f"unknown action {action!r}: retry or drop")
+    where, args = "1 = 1", []
+    if video_id is not None:
+        where, args = "id = ?", [video_id]
+    elif source_id is not None:
+        where, args = "source_id = ?", [source_id]
+    if action == "retry":
+        # all of them: the failed, never what a person dropped by the hundred
+        states = "('failed', 'dropped')" if args else "('failed')"
+        cur = con.execute(
+            "UPDATE videos SET state = 'waiting', tries = 0, next_at = NULL"
+            f" WHERE {where} AND (state IN {states} OR"
+            " (state = 'waiting' AND next_at IS NOT NULL))",
+            args,
+        )
+        if video_id is None:
+            con.execute(
+                "UPDATE video_sources SET state = 'waiting', tries = 0, next_at = NULL"
+                " WHERE state = 'failed' AND id = coalesce(?, id)",
+                (source_id,),
+            )
+    else:
+        cur = con.execute(
+            f"UPDATE videos SET state = 'dropped' WHERE {where} AND state = 'waiting'",
+            args,
+        )
+        if source_id is not None:
+            con.execute(
+                "UPDATE video_sources SET follow = 0, state = 'listed' WHERE id = ?",
+                (source_id,),
+            )
+    con.commit()
+    return cur.rowcount

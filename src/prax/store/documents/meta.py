@@ -206,6 +206,7 @@ PUBLISHED_BY = (
     "human",
     "record",
     "paper",
+    "video",  # what the site says of a recording (``meta.video.published``)
     "citation",
     "jsonld",
     "arxiv",
@@ -228,6 +229,7 @@ def published_of(
     found = {
         "record": dates.parse(meta.get("date")),
         "paper": dates.parse((meta.get("paper") or {}).get("date")),
+        "video": dates.parse((meta.get("video") or {}).get("published")),
         "citation": page.get("citation"),
         "jsonld": page.get("jsonld"),
         "arxiv": dates.from_arxiv(meta.get("arxiv")),

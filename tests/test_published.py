@@ -36,6 +36,12 @@ def test_the_most_trusted_source_that_says_it() -> None:
         "precision": "month",
         "by": "arxiv",
     }
+    video = {"video": {"provider": "youtube", "published": "2021-11-30"}}
+    assert store.published_of(video, page) == {
+        "date": "2021-11-30",
+        "precision": "day",
+        "by": "video",
+    }
     assert store.published_of({}, {}) is None
     # a person's date is never replaced
     held = {

@@ -35,8 +35,9 @@ from prax import config, models
 # the start order; the stop order is the reverse. A reranker is a second
 # llama-server with a cross-encoder (serve: {reranker: true} on its model);
 # marker is marker's own server, the PDF-to-LaTeX reading (howto 3h), and
-# ocr-server the llama-server of its OCR model, its companion
-ROLES = ("llama-server", "reranker", "ocr-server", "marker", "door", "worker")
+# ocr-server the llama-server of its OCR model, its companion; videos is a
+# second worker that does one step, fetching the videos asked for
+ROLES = ("llama-server", "reranker", "ocr-server", "marker", "door", "worker", "videos")
 # a second chat server is ``llama-server-<name>`` (stage AK's split: the
 # 27B for ask beside the 35B for the bulk passes, one card between them)
 _CHAT = re.compile(r"^llama-server-[a-z0-9][a-z0-9-]*$")

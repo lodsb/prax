@@ -507,3 +507,74 @@ def pages(door: Door, a: Any) -> int:
     out.say()
     out.hint(f"Read one: prax pages {listing[0]['slug']}")
     return 0
+
+
+def videos(door: Door, a: Any) -> int:
+    """``prax videos``: ask for some, change the queue, or say how far it is."""
+    if a.retry is not None or a.drop is not None or a.drop_list is not None:
+        body: dict[str, Any] = {"action": "drop" if a.retry is None else "retry"}
+        if a.retry or a.drop:
+            body["video_id"] = a.retry or a.drop
+        elif a.drop_list is not None:
+            body["source_id"] = a.drop_list
+        n = door.post_json("/videos/change", body)["changed"]
+        did = "dropped" if a.retry is None else "to be tried again"
+        out.say(f"{out.plural(n, 'video')} {did}")
+        return 0
+    for url in a.urls:
+        got = door.post_json(
+            "/videos",
+            {
+                "url": url,
+                "domains": a.domain,
+                "tags": a.tag,
+                "follow": a.follow,
+                "again": a.again,
+                "by": "cli",
+            },
+        )
+        if a.json:
+            out.say(json.dumps(got, indent=2, ensure_ascii=False))
+        elif got["kind"] == "list":
+            out.say(f"{url}: its videos are listed next, then fetched one by one")
+        elif got["held"]:
+            out.say(
+                f"{url}: held already, doc {got['doc_id']} (--again fetches it anew)"
+            )
+        else:
+            out.say(
+                f"{url}: {'in the queue' if got['added'] else 'in the queue already'}"
+            )
+    if a.urls:
+        return 0
+    q = door.get_json(
+        "/videos", {"limit": 200, "state": "failed"} if a.failed else {"limit": 8}
+    )
+    if a.json:
+        out.say(json.dumps(q, indent=2, ensure_ascii=False))
+        return 0
+    if not q["runs_here"]:
+        out.warn(
+            "this host fetches no videos: add `videos: {}` under run: in prax.yaml"
+        )
+    out.say(_counted(q["counts"]) or "no videos asked for yet")
+    for s in q["sources"]:
+        what = _counted(s["videos"]) or (
+            "not listed yet" if s["state"] == "waiting" else ""
+        )
+        follow = ", followed" if s["follow"] else ""
+        out.say(f"  list {s['id']}  {s['title'] or s['url']}: {what}{follow}")
+        if s["last_error"]:
+            out.say(f"          {s['last_error'][:160]}")
+    for v in q["videos"]:
+        doc = f" doc {v['doc_id']}" if v["doc_id"] else ""
+        why = v["last_error"] or v["note"] or ""
+        out.say(f"  {v['id']:>5}  {v['state']}{doc}  {(v['title'] or v['url'])[:70]}")
+        if why and v["state"] != "dropped":
+            out.say(f"         {out.dim(why[:160])}")
+    return 0
+
+
+def _counted(counts: dict[str, int]) -> str:
+    order = ("done", "waiting", "failed", "dropped")
+    return ", ".join(f"{out.num(counts[k])} {k}" for k in order if counts.get(k))

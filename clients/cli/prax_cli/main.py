@@ -558,6 +558,50 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(func=bench_cmd.bench, needs_door=False)
 
     s = sub.add_parser(
+        "videos",
+        parents=[door_opts, as_json],
+        help="fetch YouTube videos, playlists or a whole channel, and see how far",
+        description=(
+            "Ask for a video, or for everything on a channel or playlist. The"
+            " host's videos role (run: videos: in prax.yaml) fetches them one"
+            " at a time with yt-dlp: the captions with a picture of each"
+            " slide, no film kept. With no address: how far the queue is."
+        ),
+        epilog=(
+            "examples:\n"
+            "  prax videos https://www.youtube.com/@audiodevcon\n"
+            "  prax videos --follow https://www.youtube.com/@audiodevcon   # and"
+            " what is new, every day\n"
+            "  prax videos --again https://youtu.be/dQw4w9WgXcQ   # replaces the"
+            " copy held\n"
+            "  prax videos            how far it is\n"
+            "  prax videos --failed   what did not come, and why\n"
+            "  prax videos --retry    try those again\n"
+            "  prax videos --drop 3   give up video 3 of the queue"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    s.add_argument("urls", nargs="*", metavar="URL", help="what to fetch")
+    s.add_argument("--follow", action="store_true", help="look for new ones every day")
+    s.add_argument("--again", action="store_true", help="fetch one held already anew")
+    s.add_argument("--domain", action="append", help="its ontology module; repeatable")
+    s.add_argument("--tag", action="append", help="a tag; repeatable")
+    s.add_argument("--failed", action="store_true", help="list what did not come")
+    s.add_argument(
+        "--retry",
+        nargs="?",
+        type=int,
+        const=0,
+        metavar="ID",
+        help="try again: one video, or all that failed",
+    )
+    s.add_argument("--drop", type=int, metavar="ID", help="give up one that waits")
+    s.add_argument(
+        "--drop-list", type=int, metavar="ID", help="give up a list and what waits"
+    )
+    s.set_defaults(func=library.videos, needs_door=True)
+
+    s = sub.add_parser(
         "up",
         help="keep this host's door, worker and model server running",
         description=(

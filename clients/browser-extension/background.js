@@ -611,7 +611,23 @@ async function probeVideo(tabId) {
   } catch (_) { return false; }
 }
 
+async function askForVideo(tab, common, cfg) {
+  // a door that fetches videos itself takes the address: no player to seek,
+  // no advertisement in the way. Any other answer (an older door, no videos
+  // role on its host, a token that may not) and the page is captured here
+  const known = lib.videoOfUrl(tab.url);
+  if (!known) return null;
+  const url = `https://www.youtube.com/watch?v=${known.id}`;
+  try {
+    const r = await door("/videos", { url, domains: common.domains, tags: common.tags, by: "extension" }, cfg);
+    const note = r.held ? "held already" : "prax fetches it by itself";
+    return { tabId: tab.id, url, title: common.title, mode: "video", note, queued: !r.held, doc_id: r.doc_id };
+  } catch (err) { log("info", "the door fetches no videos", err.message); return null; }
+}
+
 async function captureVideo(tab, opts, cfg, common) {
+  const asked = await askForVideo(tab, common, cfg);
+  if (asked) return asked;
   let info = null;
   try {
     const r = await api.scripting.executeScript({ target: { tabId: tab.id }, func: readPlayerMain, world: "MAIN" });

@@ -41,6 +41,7 @@ from . import (
     passes,
     places,
     process,
+    videos,
     wall,
     work,
 )
@@ -423,5 +424,6 @@ for _router in (
     maths,
     music,
     places,
+    videos,
 ):
     app.include_router(_router.router)

@@ -871,12 +871,17 @@ def waiting_since(con: sqlite3.Connection) -> dict[str, dict[str, Any]]:
     }
 
 
-def waiting_readings(con: sqlite3.Connection) -> dict[str, int]:
+def waiting_readings(
+    con: sqlite3.Connection, *, by: str | None = None
+) -> dict[str, int]:
     """How many requests wait per extractor: what a script that swaps
-    the card to marker and back watches (``prax readings --wait``)."""
+    the card to marker and back watches (``prax readings --wait``). With
+    ``by``, those one asker placed (``clock``: the night's slice)."""
     rows = con.execute(
         "SELECT extractor, count(*) FROM readings WHERE state = 'requested'"
-        " GROUP BY 1 ORDER BY 2 DESC, 1"
+        " AND asked_by = coalesce(?, asked_by)"
+        " GROUP BY 1 ORDER BY 2 DESC, 1",
+        (by,),
     ).fetchall()
     return {str(name or "?"): int(n) for name, n in rows}
 

@@ -63,6 +63,7 @@ test("pdfFileName: the URL's last segment, made safe, ending in .pdf", () => {
 
 test("describeResult and splitList", () => {
   assert.equal(lib.describeResult({ error: "401" }), "failed: 401");
+  assert.equal(lib.describeResult({ queued: true, mode: "video", note: "prax fetches it by itself" }), "asked for: prax fetches it by itself");
   assert.equal(lib.describeResult({ created: true, indexed: true }), "new, searchable");
   assert.equal(lib.describeResult({ created: false, indexed: false, previous_capture: 7 }), "already in the store, waiting for the parse queue, follows doc 7");
   assert.deepEqual(lib.splitList(" a, b ,,c "), ["a", "b", "c"]);

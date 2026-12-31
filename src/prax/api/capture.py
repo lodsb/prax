@@ -330,6 +330,7 @@ class IngestHtml(BaseModel):
     paper: dict[str, Any] | None = (
         None  # what the page says of a paper: doi, arxiv, authors…
     )
+    by: str | None = "extension"  # "videos" from the videos step
 
 
 class IngestUrl(BaseModel):
@@ -358,6 +359,7 @@ def ingest_html(req: IngestHtml, request: Request) -> dict[str, Any]:
         note=req.note,
         video=req.video,
         paper=req.paper,
+        by=req.by,
     )
     return _capture_out(cap, request)
 

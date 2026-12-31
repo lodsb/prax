@@ -205,6 +205,8 @@ steps:
 #     # spend: true                         # the paid steps run (promote, adjudicate)
 #     # steps: [parse, titles, extract, embed, resolve, adjudicate]
 #     # door: http://board:8000             # a door elsewhere (else this host's)
+#   videos: {}                              # fetches the YouTube videos and channels asked
+#   #                                       #   for (`prax videos URL`): needs yt-dlp, ffmpeg
 
 # What `prax up` keeps of this machine (Windows, where a GPU server's VRAM
 # is charged to commit): the commit a role's start must leave free.
@@ -216,6 +218,11 @@ steps:
 #   device: cuda               #   an AudioSet tagger, ~2 GB; cuda waits for room
 #                              #   on the card, auto falls back to the CPU, cpu
 #                              #   always [PRAX_TRANSCRIBE_DEVICE]
+#
+# videos:                     # the videos role, all optional
+#   pause_seconds: 60          # between two videos: the sites count
+#   height: 720                # of the film fetched for its pictures
+#   command: yt-dlp            # where it is, if not on the PATH [PRAX_YT_DLP]
 #
 # host:
 #   commit_reserve_mb: 4096                # [PRAX_COMMIT_RESERVE_MB]

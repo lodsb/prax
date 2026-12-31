@@ -158,7 +158,14 @@ the PDF cannot be fetched, behind a paywall you are not through, the
 page goes as a snapshot carrying the ids. A page with ids and no PDF
 link goes the same way.
 
-**A video.** On a YouTube watch page, or any page with a player of that
+**A video.** On a YouTube watch page "send this tab" first asks prax to
+fetch the video itself (`POST /videos`, `docs/howto.md`, "Videos and whole
+channels"): nothing is played in the tab, so an ad or an ad blocker cannot
+stop it, and the tab can be closed. The rest of this section is what
+happens where prax does not do that: its host runs no `videos` role, or
+the page is another site's.
+
+On a page with a player of that
 shape, "send this tab" sends the recording as a document rather than
 the page. The transcript comes from a caption track: a person's in your
 language, else any person's, else the automatic one. It is grouped into

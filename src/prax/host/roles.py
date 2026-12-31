@@ -87,6 +87,7 @@ ROLE_KEYS = {
         "spend",
         *GROUP_KEYS,
     ),
+    "videos": ("door", "interval"),
 }
 SWAP_WHEN = ("ask", "auto")  # who starts a swap: a person, or the supervisor
 
@@ -562,6 +563,16 @@ def _worker_role(
     return _grouped(Role("worker", argv, after=after, env={"PRAX_DOOR": target}), opts)
 
 
+def _videos_role(
+    opts: dict[str, Any], door_url: str | None, *, door_here: bool
+) -> Role:
+    """A worker of one step, the videos asked for: a process of its own,
+    so a film being fetched never holds up the others' work."""
+    role = _worker_role({"steps": ["videos"], **opts}, door_url, door_here=door_here)
+    role.name = "videos"
+    return role
+
+
 def roles(section: dict[str, Any] | None = None) -> list[Role]:
     """The roles ``run:`` names, in start order, each with its command."""
     raw = _checked_run(config.setting("run") if section is None else section)
@@ -588,6 +599,8 @@ def roles(section: dict[str, Any] | None = None) -> list[Role]:
             out.append(_door_role(opts, door_url))
         elif name == "worker":
             out.append(_worker_role(opts, door_url, door_here="door" in raw))
+        elif name == "videos":
+            out.append(_videos_role(opts, door_url, door_here="door" in raw))
     return out
 
 

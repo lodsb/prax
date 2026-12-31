@@ -372,8 +372,9 @@ already done:
   each entry as a link, with the feed's name as a tag. The captures are what
   the extension would have made. The run becomes a
   scheduled task like the backup.
-- **YouTube** (Watch later, playlists, a channel): the video page is thin;
-  the transcript is the document, fetched per video.
+- **YouTube** (a video, a playlist, a channel) already works: `prax videos`
+  (`docs/howto.md`). "Watch later" is private and needs an account, which
+  prax does not use.
 - **Newsletters in a mailbox**: an mbox or a folder of `.eml` files, one
   document per issue, the links inside as captures.
 - **Obsidian or any Markdown folder**: the drop folder does this already

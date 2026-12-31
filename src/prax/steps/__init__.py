@@ -47,6 +47,7 @@ _CORE_HOMES = {
     "faces": "faces",
     "facevectors": "faces",
     "transcribe": "recordings",
+    "videos": "videos",
 }
 CORE_STEPS = tuple(_CORE_HOMES)
 STEPS = CORE_STEPS + tuple(_packs.step_homes())

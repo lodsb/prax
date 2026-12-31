@@ -10,7 +10,10 @@
 async function viewInbox(p) {
   loading();
   let d;
-  try { d = await api("/inbox", { limit: p.limit || 50 }); } catch (err) { showError(view, err); return; }
+  let videos = null;
+  try {
+    [d, videos] = await Promise.all([api("/inbox", { limit: p.limit || 50 }), api("/videos", { state: "failed" }).catch(() => null)]);
+  } catch (err) { showError(view, err); return; }
   const domainOpts = d.modules.map((m) => `<label class="chip"><input type="checkbox" name="domain" value="${esc(m)}"> ${esc(m)}</label>`).join(" ");
   const row = (x) => `<tr>
       <td><a href="#doc/${x.doc_id}">${esc(x.title || "(untitled)")}</a>${x.source_url ? ` <a class="muted" href="${esc(x.source_url)}" target="_blank" rel="noopener" title="${esc(x.source_url)}">↗</a>` : ""}</td>
@@ -28,12 +31,13 @@ async function viewInbox(p) {
       <button>Upload</button>
     </form>
     <form id="fetch" class="search-form" autocomplete="off">
-      <input id="fetch-url" type="url" placeholder="https://… (the door fetches it: a page, a PDF)" style="flex:1 1 22rem" required>
+      <input id="fetch-url" type="url" placeholder="https://… (the door fetches it: a page, a PDF, a YouTube video or channel)" style="flex:1 1 22rem" required>
       <input id="fetch-title" type="text" placeholder="title (optional)">
       <button>Fetch</button>
     </form>
     <p class="muted">Drop folder on the server: <code>${esc(d.inbox_dir)}</code> (a file in <code>inbox/&lt;domain&gt;/</code> lands in that domain; <code>scripts/inbox.py --watch --parse</code> consumes it).</p>
     <p id="inbox-msg">${inboxReport()}</p>
+    <div id="videos">${videosPanel(videos)}</div>
     <h2 style="font-size:1rem;margin:1rem 0 .3rem">Recent captures (${d.recent.length})</h2>
     ${d.recent.length ? `<table class="doc-list"><thead><tr><th>document</th><th>source</th><th>domains</th><th>when</th><th>state</th></tr></thead><tbody>${d.recent.map(row).join("")}</tbody></table>` : `<p class="muted">Nothing captured yet.</p>`}`;
   const clearKept = document.getElementById("inbox-msg-clear");
@@ -124,11 +128,25 @@ async function viewInbox(p) {
   document.getElementById("files").addEventListener("change", (e) => upload([...e.target.files]));
   document.getElementById("folder").addEventListener("change", (e) => upload([...e.target.files].filter((f) => !f.name.startsWith("."))));
   document.getElementById("upload").addEventListener("submit", (e) => { e.preventDefault(); upload([...document.getElementById("files").files]); });
+  document.getElementById("videos").addEventListener("click", async (e) => {
+    if (e.target.id !== "videos-retry") return;
+    try {
+      await post("/videos/change", { action: "retry" });
+      document.getElementById("videos").innerHTML = videosPanel(await api("/videos", { state: "failed" }));
+    } catch (err) { setStatus(err.message); }
+  });
   document.getElementById("fetch").addEventListener("submit", async (e) => {
     e.preventDefault();
     const url = document.getElementById("fetch-url").value.trim();
     const body = { url, title: document.getElementById("fetch-title").value.trim() || null, domains: chosenDomains().length ? chosenDomains() : null };
     try {
+      if (videos && videos.runs_here && isVideoAddress(url)) {
+        const got = await post("/videos", { url, domains: body.domains });
+        const said = got.kind === "list" ? "its videos are listed next, then fetched one by one" : got.held ? `held already: <a href="#doc/${got.doc_id}">doc ${got.doc_id}</a>` : "in the queue";
+        msgBox().innerHTML = `${esc(url)}: ${said}`;
+        document.getElementById("videos").innerHTML = videosPanel(await api("/videos", { state: "failed" }));
+        return;
+      }
       const data = await post("/ingest/url", body);
       report([{ name: url, ...data }], true, 1);
       refreshList();

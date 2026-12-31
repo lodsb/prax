@@ -142,15 +142,24 @@ def start_figures(con: Any, documents: int | None = None) -> dict[str, Any]:
         if spec is None or not pipeline.free("vision"):
             job.update(note="the vision model is off or paid: nothing asked")
             return {"job": job.id, "requested": 0, "why": "vision model off or paid"}
-        waiting = int(store.waiting_readings(con).get("figures", 0) or 0)
+        # its own last slice: captures arrive all the time, and a channel's
+        # videos keep a few of their readings waiting for days on end
+        waiting = int(store.waiting_readings(con, by="clock").get("figures", 0) or 0)
         if waiting:
             job.update(note=f"{waiting} figure readings still waiting: nothing asked")
             return {"job": job.id, "requested": 0, "waiting": waiting}
         chosen = []
         tried = store.tried_on_this_text(con, "figures")
+        asked = {
+            r["doc_id"]
+            for r in store.reading_requests(con, state="requested", limit=None)
+            if r["extractor"] == "figures"
+        }
         for doc_id in store.select_for_reading(con, unread_figures=True):
-            if doc_id in tried:
-                continue  # its pictures are not in the original: no night helps
+            if doc_id in tried or doc_id in asked:
+                # its pictures are not in the original, so no night helps; or
+                # a capture asked for them already
+                continue
             if store.figures_to_read(con, doc_id, model=spec.runtime_name) > 0:
                 chosen.append(doc_id)
                 if len(chosen) >= n:

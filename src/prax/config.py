@@ -65,6 +65,8 @@ SECTIONS = (
     "places",  # roots: each named share and where this host mounts it
     "faces",  # match (line, margin, neighbours), groups: measured per library
     "events",  # gap_hours, min_photos, ...: how photos are grouped into events
+    "transcribe",  # device: where a recording is read (prax.ml.speech)
+    "videos",  # command, height, pause_seconds: videos asked for (prax.capture.videos)
 ) + packs.setting_sections()  # and each pack's own section
 
 
@@ -314,6 +316,7 @@ KEYS: dict[str, frozenset[str]] = {
             "model",
         ),
         "transcribe": ("device",),
+        "videos": ("command", "height", "pause_seconds"),
         "events": (
             "burst_hours",
             "folder_share",

@@ -126,6 +126,7 @@
   /** A one-line result for the popup. */
   function describeResult(res) {
     if (res.error) return `failed: ${res.error}`;
+    if (res.queued) return `asked for: ${res.note}`;
     if ((res.mode === "video" || res.mode === "excerpt" || res.mode === "github") && res.note) return `${res.created ? "new" : "already in the store"}: ${res.note}`;
     if (res.mode === "page" && res.note) return res.note;
     if (res.downloaded) return "downloaded for the watcher";
