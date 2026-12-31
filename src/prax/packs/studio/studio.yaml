@@ -34,6 +34,9 @@
 # table) and none wrong. A manual's or a datasheet's figures stay with
 # the device it describes (review's self-as-device).
 module: studio
+description: >-
+  Gear and its paperwork: synthesizers, microphones, mixers, audio software;
+  manuals, datasheets, reviews, specifications.
 version: 6
 requires: [core]
 self_types: [manual, datasheet, schematic, article]

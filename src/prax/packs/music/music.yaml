@@ -58,6 +58,9 @@
 # and raga its words; `has_jins` is `has_scale_segment`. A rename:
 # migration 79 retypes the entities and restates the edges.
 module: music
+description: >-
+  What music is made of: theory, harmony, rhythm, form, orchestration, works
+  and recordings, genres and traditions; scores and lyrics.
 version: 4
 # read only where a document's domain set names it (or sound, built on
 # it): a document with no set is not read against it

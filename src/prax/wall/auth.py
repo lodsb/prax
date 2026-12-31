@@ -102,6 +102,8 @@ READER_ROUTES = _routes(
     ("GET", r"/genres"),
     ("GET", r"/ask/config"),
     ("GET", r"/domains/counts"),
+    ("GET", r"/domains"),
+    ("GET", r"/domains/[a-z0-9_-]+"),
     ("GET", r"/doc/\d+/(original|text|chunks|thumb|preview)"),
     ("GET", r"/pages"),
     ("GET", r"/entities"),

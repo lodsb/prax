@@ -227,7 +227,9 @@ revisit threshold, under "Decision thresholds" below.
    them. `society.yaml` holds theories, polities, laws and essays, and
    no rule assigns it yet. A family module comes later. `prax.graph.ontology` loads and composes the modules. Names
    are unique across modules. A subtype passes wherever its parent is
-   allowed. Aliases map what a model says to the canonical name and
+   allowed. A module's `description` says what it is for, which is what a
+   client that files a document chooses by (`GET /domains`, the MCP tool
+   `domains`). Aliases map what a model says to the canonical name and
    never shadow a declared one. A module's `self_types` say what the
    document being extracted may be. The composed version
    (`core9+computing2+craft2+electronics1+kitchen2+music4+research11+society2+sound2+studio6+workshop2`) is what

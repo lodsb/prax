@@ -71,6 +71,78 @@ def domain_counts(request: Request) -> dict[str, Any]:
     return got
 
 
+@router.get("/domains")
+def domains(request: Request) -> dict[str, Any]:
+    """What a client may choose from when it files a document or filters by
+    domain: each module with what it is for, what it is built on, how many
+    documents it holds (``own``, and ``within`` with the modules built on
+    it), what a document in it may be (``self_types``) and the entity types
+    it adds. ``opt_in``: read only where a document names it. Beside them
+    the labels a document may carry, by group: what it is (``genres``) and
+    what it is about (``subjects``), whose lines are in ``GET /genres``."""
+    counts = store.domain_counts(_con(request))
+    onto = ontology.current()
+    adds: dict[str, list[str]] = {}
+    for t in onto.types.values():
+        adds.setdefault(t.module, []).append(t.name)
+    return {
+        "version": onto.version,
+        "domains": [
+            {
+                "name": name,
+                "description": onto.modules[name].description,
+                "requires": list(onto.modules[name].requires),
+                "opt_in": onto.modules[name].opt_in,
+                "documents": {"own": row["own"], "within": row["within"]},
+                "self_types": list(onto.modules[name].self_types),
+                "types": sorted(adds.get(name, [])),
+            }
+            for name, row in sorted(counts["modules"].items())
+        ],
+        "unassigned": counts["unassigned"],
+        "genres": _labels(ontology.genres()),
+        "subjects": _labels(ontology.subjects()),
+    }
+
+
+@router.get("/domains/{name}")
+def domain(name: str, request: Request) -> dict[str, Any]:
+    """One module in full (``core`` too): the types and relations it
+    declares, each with its description, and how many documents name it."""
+    onto = ontology.current()
+    if name not in onto.modules:
+        known = ", ".join(sorted(onto.modules))
+        raise store.NotFound(f"no domain {name!r}; there are {known}")
+    m = onto.modules[name]
+    counts = store.domain_counts(_con(request))["modules"].get(name)
+    return {
+        "name": name,
+        "version": m.version,
+        "description": m.description,
+        "requires": list(m.requires),
+        "opt_in": m.opt_in,
+        "documents": counts,
+        "self_types": list(m.self_types),
+        "types": {
+            t.name: {"parent": t.parent, "description": t.description}
+            for t in m.types.values()
+        },
+        "relations": {
+            r.name: {
+                "domain": sorted(r.domain),
+                "range": sorted(r.range),
+                "description": r.description,
+            }
+            for r in m.relations.values()
+        },
+    }
+
+
+def _labels(facet: ontology.Facet) -> dict[str, list[str]]:
+    """A facet's labels by group, names only; a group is a label itself."""
+    return {lv.name: [g for g, _ in lv.genres] for lv in facet.levels}
+
+
 class DryRunReq(BaseModel):
     rules: list[dict[str, Any]] | None = None  # None: the rules in prax.yaml
     pack: str | None = None  # or the rules a pack suggests (docs/packs.md)

@@ -104,7 +104,11 @@ open questions on a subject). Pages: `get_page`,
 `write_page`, `append_page`, `update_section`, `move_page` and
 `rename_page`. Bringing documents
 in: `ingest`, `ingest_file`, `capture_url`, `capture_urls` and
-`sync_project`. Asking for work: `promote`, `set_domains`, `set_title`
+`sync_project`. Filing: `domains` lists the ontology modules a document
+can be read against, each with what it is for and how many documents it
+holds, and the genre and subject labels `documents` filters by
+(`GET /domains`, and `GET /domains/{name}` for one module's types and
+relations); `set_domains` chooses. Asking for work: `promote`, `set_title`
 and `request_reading`. Two answer with a picture: `figure` (a figure
 line's image) and `page_image` (a page of the original PDF, for a scan
 read by OCR). `EXPECTED_TOOLS` in `tests/test_mcp.py` is the list. It is

@@ -237,7 +237,11 @@ def ontology_view() -> dict[str, Any]:
     return {
         "version": onto.version,
         "modules": {
-            m.name: {"version": m.version, "requires": list(m.requires)}
+            m.name: {
+                "version": m.version,
+                "requires": list(m.requires),
+                "description": m.description,
+            }
             for m in onto.modules.values()
         },
         "entity_types": sorted(onto.entity_types),

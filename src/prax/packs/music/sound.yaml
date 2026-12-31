@@ -47,6 +47,9 @@
 # (multiband compression on the low mids, automation on a reverb send).
 # Only additions: migration 75 moves the stamps.
 module: sound
+description: >-
+  How sound is made, shaped and heard, apart from any one product: effects,
+  synthesis, recording, mixing, sound design, psychoacoustics.
 version: 2
 # read only where a document's domain set names it (or sound, built on
 # it): a document with no set is not read against it

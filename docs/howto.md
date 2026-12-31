@@ -1212,7 +1212,8 @@ too.
 
 A set written by hand is never overwritten by the rules. Hand-set means
 "domains…" in the document page's action row (a box to tick per
-module), `PUT /doc/{id}/domains`, `POST` or `DELETE
+module; `GET /domains` lists them with what each is for, the `domains`
+MCP tool for an agent), `PUT /doc/{id}/domains`, `POST` or `DELETE
 /doc/{id}/domains/{name}`, or the `set_domains` MCP tool. Adding a
 domain keeps the others. Removing the last one puts the document back
 in every module. A change under an extraction made against the old set
@@ -3793,7 +3794,7 @@ Claude Code. A tool called while the door is down answers `{"error":
 "the door is not reachable ..."}` instead of failing. The tools are
 `search`, `get`, `get_chunk`, `context`, `documents`, `references`,
 `cited_but_missing`, `traverse`, `connect`, `changes`, `why`, `link`,
-`ask`, `maths`, `set_domains`, `set_title`, `promote`,
+`ask`, `maths`, `domains`, `set_domains`, `set_title`, `promote`,
 `request_reading`, `get_page`, `write_page`, `append_page`,
 `update_section`, `move_page`, `rename_page`, `ingest`, `capture_url`, `capture_urls`,
 `sync_project` (a working copy's tracked notes), `where` (where a

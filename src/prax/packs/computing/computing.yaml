@@ -30,6 +30,9 @@
 # `covers` a program or library is `describes`, and a symbol that
 # "provides" its library is the library providing it.
 module: computing
+description: >-
+  Software as software: programs, libraries, languages, systems, servers, the
+  web, and the manuals, tutorials and source files about them.
 version: 2
 requires: [studio]
 self_types: [manual, article, source_code]

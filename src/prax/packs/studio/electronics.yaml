@@ -14,6 +14,9 @@
 # and GND name a different pin on every chip, and a pinout is a table,
 # which a chunk's `data` holds.
 module: electronics
+description: >-
+  What a circuit is made of: chips, parts, packages, boards, and the
+  datasheets and schematics about them.
 version: 1
 requires: [studio]
 

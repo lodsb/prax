@@ -49,6 +49,9 @@
 # Strata) wrote "paper claims claim" 17 times in 12 documents where the
 # 27B under its grammar wrote proposes; the review queue holds 33 more.
 module: research
+description: >-
+  Scholarly work in any field: papers, theses, methods, claims, datasets,
+  venues, and what cites, extends or contradicts what.
 version: 11
 requires: [core]
 self_types: [paper]

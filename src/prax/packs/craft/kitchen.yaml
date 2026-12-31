@@ -15,6 +15,8 @@
 # is an omelette, so `variant_of` says it takes that too, with the words
 # the model reached for as aliases.
 module: kitchen
+description: >-
+  Food and drink: recipes, dishes, ingredients, cuisines.
 version: 2
 requires: [craft]
 self_types: [recipe]

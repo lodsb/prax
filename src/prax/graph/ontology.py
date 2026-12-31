@@ -138,6 +138,9 @@ class Module:
     # (``Ontology.for_domains``). A module for one field's own words (music,
     # sound) that every other document would otherwise be read against
     opt_in: bool = False
+    # what the module is for, in a line or two: what a client is told that
+    # has to choose a document's domains (``GET /domains``)
+    description: str = ""
 
 
 @dataclass(frozen=True)
@@ -531,6 +534,7 @@ def parse_module(text: str, *, name: str | None = None) -> Module:
         reversed_aliases=frozenset(reversed_aliases),
         self_types=tuple(str(t) for t in (data.get("self_types") or [])),
         opt_in=_flag(data.get("opt_in", False), f"module {mod!r}: opt_in"),
+        description=str(data.get("description") or "").strip(),
     )
 
 

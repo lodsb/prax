@@ -19,6 +19,9 @@
 # concepts, as a recipe applies a technique. Only a widening: migration 75
 # moves the stamps.
 module: craft
+description: >-
+  Making things, whatever is made: techniques, materials, tools. Kitchen,
+  workshop and music build on it; choose one of them where it fits.
 version: 2
 requires: [core]
 

@@ -602,3 +602,10 @@ def test_an_empty_domain_set_is_no_set_at_every_read(con: sqlite3.Connection) ->
     other = int(store.ingest_text(con, "a soup " * 30, title="soup")["doc_id"])
     store.set_domains(con, other, ["kitchen"])
     assert dict(store.domain_sets(con)) == {"[]": None, '["kitchen"]': ["kitchen"]}
+
+
+def test_every_module_says_what_it_is_for() -> None:
+    """``GET /domains`` is what a client chooses from: a module without a
+    description is a bare name there."""
+    without = [m.name for m in ontology.current().modules.values() if not m.description]
+    assert without == []

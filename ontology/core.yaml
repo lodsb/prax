@@ -62,6 +62,9 @@
 # person and a concept, so nothing society wrote stops validating.
 # Only additions: migration 75 moves the stamps.
 module: core
+description: >-
+  What every document shares: people, organizations, places, events, works,
+  concepts, tools. Always read, never chosen.
 version: 9
 
 entity_types:

@@ -19,6 +19,9 @@
 # is the one to use; `follows` accepts a published schematic, which is
 # how half of these builds name their plan.
 module: workshop
+description: >-
+  Making or changing something yourself: build logs, instructables, repairs,
+  3D prints, woodwork.
 version: 2
 requires: [craft, studio]
 self_types: [build]

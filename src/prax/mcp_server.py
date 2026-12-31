@@ -548,14 +548,30 @@ def maths(
 
 
 @mcp.tool()
+def domains(domain: str | None = None) -> dict[str, Any]:
+    """The domains (ontology modules) this library has, to choose from
+    before ``set_domains``, a capture with ``domains`` or a search with
+    ``domain``: each with what it is for, what it is built on, how many
+    documents it holds and the entity types it adds. ``opt_in`` ones are
+    read only where a document names them. A document may be in several. A
+    field without a domain of its own goes to the one its kind of text
+    fits (a paper in any field: research) and is told apart by its
+    ``subjects`` label. ``genres`` (what a document is) and ``subjects``
+    (what it is about) are the labels ``documents`` filters by. With
+    ``domain``, that one in full: its types and relations, described."""
+    path = f"/domains/{quote(domain, safe='')}" if domain else "/domains"
+    return _answer(lambda: door().get_json(path))
+
+
+@mcp.tool()
 def set_domains(doc_id: int, domains: list[str] | None) -> dict[str, Any]:
     """Which ontology modules a document is read against (its domains, e.g.
-    ["research"], ["family", "research"] for a document that is both, or
-    null for every module). A document extracted afterwards, or in a re-run
-    per domain, uses only those modules' types and relations; a change
-    under an extraction makes it stale (``reread`` true in the answer): the
-    worker's next extract pass reads the document again against the new
-    set and retires the old reading."""
+    ["research"], ["society", "research"] for a document that is both, or
+    null for every module; ``domains`` lists them). A document extracted
+    afterwards, or in a re-run per domain, uses only those modules' types
+    and relations; a change under an extraction makes it stale (``reread``
+    true in the answer): the worker's next extract pass reads the document
+    again against the new set and retires the old reading."""
     return _answer(
         lambda: door().put_json(
             f"/doc/{doc_id}/domains", {"domains": domains, "by": "agent"}
@@ -735,11 +751,15 @@ def documents(
     since: str | None = None,
     published_since: str | None = None,
     published_before: str | None = None,
+    genre: str | None = None,
+    subject: str | None = None,
 ) -> list[dict[str, Any]]:
     """List documents, newest first, without their text: by ontology
-    module (``domain``), by tag (``project:<name>``, ``chat:<name>``,
-    ``github:<topic>``), by source (``zotero``, ``capture``, ``github``,
-    ``chat``, ``project``), or by a title substring. Each row has the id,
+    module (``domain``), by label (``genre``: what it is, ``subject``: what
+    it is about; the tool ``domains`` lists all three), by tag
+    (``project:<name>``, ``chat:<name>``, ``github:<topic>``), by source
+    (``zotero``, ``capture``, ``github``, ``chat``, ``project``), or by a
+    title substring. Each row has the id,
     title, mime, source, tags and when it was added; read one with
     ``get``. ``since`` keeps what was added at that date or moment (UTC)
     or later: ``2026-10-03``, ``2026-10-03T14:00:00Z`` ("what did the
@@ -757,6 +777,8 @@ def documents(
             ("since", since),
             ("published_since", published_since),
             ("published_before", published_before),
+            ("genre", genre),
+            ("subject", subject),
         ):
             if v:
                 params[k] = v

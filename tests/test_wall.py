@@ -154,6 +154,8 @@ WALKED = (
     ("GET", "/genres"),
     ("GET", "/ask/config"),
     ("GET", "/domains/counts"),
+    ("GET", "/domains"),
+    ("GET", "/domains/research"),
     ("GET", "/doc/1/original"),
     ("GET", "/doc/1/text"),
     ("GET", "/doc/1/chunks"),

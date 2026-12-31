@@ -37,6 +37,7 @@ EXPECTED_TOOLS = {
     "split_page",
     "ask",
     "promote",
+    "domains",
     "set_domains",
     "capture_url",
     "context",
@@ -267,6 +268,34 @@ def test_domains_and_promote_as_the_agent(proxied: TestClient) -> None:
     p = call("promote", doc_id=r["doc_id"], reason="central")
     assert p.get("by") == "agent" or p.get("promote", {}).get("by") == "agent"
     assert "error" in call("promote", doc_id=99_999)
+
+
+def test_a_client_sees_what_domains_there_are(proxied: TestClient) -> None:
+    r = call("ingest", text="a paper about reverb " * 20, title="p")
+    call("set_domains", doc_id=r["doc_id"], domains=["research"])
+    got = call("domains")
+    by = {d["name"]: d for d in got["domains"]}
+    assert "core" not in by and by["music"]["opt_in"] and not by["research"]["opt_in"]
+    assert by["research"]["documents"] == {"own": 1, "within": 1}
+    assert (
+        "paper" in by["research"]["self_types"] and "method" in by["research"]["types"]
+    )
+    assert "art" in got["subjects"]["arts"] and "essay" in got["genres"]["opinion"]
+    # a list to choose from, not the ontology: it stays a few kilobytes
+    assert len(json.dumps(got)) < 8_000
+    one = call("domains", domain="society")
+    assert one["relations"]["advocates"]["range"] == ["theory"]
+    assert one["types"]["essay"]["description"]
+    assert "there are" in call("domains", domain="astrology")["error"]
+
+
+def test_documents_filter_by_label(proxied: TestClient) -> None:
+    a = call("ingest", text="paint on canvas " * 20, title="a")["doc_id"]
+    call("ingest", text="solder on copper " * 20, title="b")
+    proxied.put(f"/doc/{a}/genres", json={"genres": ["essay"], "subjects": ["art"]})
+    assert [d["doc_id"] for d in call("documents", subject="art")] == [a]
+    assert [d["doc_id"] for d in call("documents", genre="essay")] == [a]
+    assert call("documents", subject="law") == []
 
 
 def test_ask_returns_the_bundle() -> None:

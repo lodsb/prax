@@ -20,6 +20,9 @@
 # in music and science can say it too; a theory is a concept, so what was
 # said here still validates there.
 module: society
+description: >-
+  The argument about how people live together: philosophy, politics,
+  sociology, economics, history, law; theories, movements, essays.
 version: 2
 requires: [core]
 self_types: [essay]
