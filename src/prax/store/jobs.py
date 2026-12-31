@@ -572,10 +572,6 @@ def finish_request(
 VIDEO_TRIES = 5  # failed tries of one video before it is failed for good
 VIDEO_WAIT_HOURS = (1, 6, 24, 72)  # after the first failed try, the second, …
 FOLLOW_HOURS = 24  # a followed source is listed again after this long
-# readings of fetched videos that may wait before the next one of a list
-# is handed out: a channel arrives at the pace its pictures are read, and
-# never stands in front of the library's other work by the hundred
-VIDEOS_AHEAD = 4
 
 
 def _later(hours: float) -> str:
@@ -712,17 +708,12 @@ def next_video_source(con: sqlite3.Connection) -> dict[str, Any] | None:
 @_reading
 def next_videos(con: sqlite3.Connection, limit: int = 1) -> list[dict[str, Any]]:
     """The videos to fetch next: those a person asked for one by one, then
-    the lists' in their order. A list's videos wait while ``VIDEOS_AHEAD``
-    readings of videos do."""
-    behind = con.execute(
-        "SELECT count(*) FROM readings r JOIN documents d ON d.id = r.doc_id"
-        " WHERE r.state = 'requested' AND r.extractor IN ('figures', 'polish')"
-        " AND json_extract(d.meta, '$.video') IS NOT NULL"
-    ).fetchone()[0]
+    the lists' in their order. What they say is there at once; their
+    pictures are read later (``LATER``)."""
     rows = con.execute(
         "SELECT * FROM videos WHERE state = 'waiting' AND coalesce(next_at, '') <= ?"
-        " AND (source_id IS NULL OR ?) ORDER BY source_id IS NOT NULL, id LIMIT ?",
-        (now(), behind < VIDEOS_AHEAD, max(1, limit)),
+        " ORDER BY source_id IS NOT NULL, id LIMIT ?",
+        (now(), max(1, limit)),
     ).fetchall()
     return [_video_row(r) for r in rows]
 

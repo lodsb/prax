@@ -364,7 +364,10 @@ def follow_ups(
         doc = store.get_document(con, doc_id)
         if doc and any(not r["described_by"] for r in figures.refs(doc["text"])):
             if "figures" not in pending:
-                store.request_reading(con, doc_id, "figures", by="door")
+                # a talk is found by its words at once; its slides wait
+                # behind everything else, fifty of them some ten minutes
+                by = store.LATER if video else "door"
+                store.request_reading(con, doc_id, "figures", by=by)
             return "figures"
     return "outline" if outline else None
 

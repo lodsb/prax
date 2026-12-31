@@ -514,8 +514,10 @@ reference `docs/ask.md`.
   captions and the film, whose settled pictures are kept and whose file is
   deleted. The queue is the `videos` and `video_sources` tables (migration
   81), one row a video for good. A site's refusal rests the step and costs
-  the video no try; a list's videos wait for the readings of the ones
-  before (`store.VIDEOS_AHEAD`). No account's cookies are ever used.
+  the video no try. The words come first: a video's pictures are asked for
+  as `store.LATER`, behind all other work, and the card goes to them only
+  when nothing else waits (`work.may_do_later`, `host.plan`). No account's
+  cookies are ever used.
 - A recording's text is its transcript (the `transcribe` step,
   `prax.ml.speech`, AQ stage 4): timed lines in the video's shape, so a
   passage carries its moment. Only speech and singing are read for

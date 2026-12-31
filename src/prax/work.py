@@ -57,6 +57,7 @@ from prax.steps.leases import (  # noqa: F401 - the table's names, as callers kn
     renew,
 )
 from prax.steps.leases import lease as _lease
+from prax.steps.leases import leased as leased_items
 from prax.steps.leases import note_spend as _note_spend
 from prax.steps.leases import release as release_lease
 
@@ -295,6 +296,50 @@ def asking_roles() -> list[str]:
     return sorted(out | set(ask_roles()))
 
 
+# role -> when a step last took work its model does (``hand_out``): what
+# waits for ``store.LATER`` leaves the card alone while one is at it, since
+# a step whose server is up waits for nothing and shows in no demand
+_worked: dict[str, float] = {}
+LATER_QUIET = 600.0
+
+
+def may_do_later(con: Any, extractor: str) -> bool:
+    """Whether a reading asked for ``store.LATER`` may run now: a person
+    said "do it now", or no ask is on, nothing waits for another role of
+    ``prax up``, and no step has used another role's model for
+    ``LATER_QUIET`` seconds."""
+    from prax import store
+
+    work = role_work()
+    role = next((r for r, names in work.items() if extractor in names), None)
+    if role in _now and _now[role][0] in (None, extractor):
+        return True
+    if ask_holds():
+        return False
+    later = store.later_readings(con)
+    waiting = {
+        name
+        for name, n in store.waiting_readings(con).items()
+        if n > len(later.get(name, ()))
+    }
+    others = {r for r, names in work.items() if waiting & set(names)}
+    others |= set(wanted_roles())
+    now = time.monotonic()
+    others |= {r for r, at in _worked.items() if now - at < LATER_QUIET}
+    return not others - {role}
+
+
+def _later_offer(con: Any, extractor: str) -> bool:
+    """``may_do_later``, and its model answers: a batch for a server that
+    is not up would only come back."""
+    from prax.steps.base import model_down
+
+    if not may_do_later(con, extractor):
+        return False
+    step = READING_STEPS.get(extractor)
+    return step is None or not model_down(models.resolve(step))
+
+
 # a person's "do it now" (``POST /work/now``): role -> (action, until).
 # The supervisor gives that role the card at its next look at the
 # demand, unless an ask holds it. It stands until nothing of it waits
@@ -404,6 +449,13 @@ def demand(con: Any) -> dict[str, Any]:
     from prax import store
 
     readings = store.waiting_readings(con)
+    # what waits behind everything else counts only when its turn has come,
+    # or while one is being read: a role with nothing else then gives the
+    # card back between two of them
+    later = store.later_readings(con)
+    for name, docs in later.items():
+        readings[name] = readings.get(name, 0) - len(docs)
+    readings = {name: n for name, n in readings.items() if n > 0}
     work = role_work()
     roles = {
         role: sum(readings.get(x, 0) for x in extractors)
@@ -420,6 +472,33 @@ def demand(con: Any) -> dict[str, Any]:
         if rate.get(name)
     }
     groups = _groups(work, readings, rate, left, store.waiting_since(con))
+    held = leased_items("parse")
+    for role, extractors in work.items():
+        for name in extractors:
+            behind = later.get(name, [])
+            if not behind:
+                continue
+            ready, reading = may_do_later(con, name), len(held & set(behind))
+            roles[role] = roles.get(role, 0) + (len(behind) if ready else reading)
+            per_hour = rate.get(name)
+            asked = _now.get(role)
+            groups.append(
+                {
+                    "role": role,
+                    "action": name,
+                    "waiting": len(behind),
+                    "rate": per_hour,
+                    "hours_left": round(len(behind) / per_hour, 1)
+                    if per_hour
+                    else None,
+                    "oldest": None,
+                    "asked_by": store.LATER,
+                    "later": True,
+                    "ready": ready,
+                    "reading": reading,
+                    "now": asked is not None and asked[0] in (None, name),
+                }
+            )
     return {
         "readings": readings,
         "roles": roles,
@@ -653,8 +732,21 @@ def hand_out(
     if want:
         h = HandOut(con, step, 1, scope, worker, time.monotonic())
         return {**h.nothing(), "wanted": _probe(h)}
-    h = HandOut(con, step, limit, scope, worker, time.monotonic())
-    return steps.get(step).hand_out(h)
+    h = HandOut(
+        con,
+        step,
+        limit,
+        scope,
+        worker,
+        time.monotonic(),
+        later=lambda extractor: _later_offer(con, extractor),
+    )
+    got = steps.get(step).hand_out(h)
+    if got.get("items") and step != "parse":  # a reading says so in the demand
+        role = role_of_step(step)
+        if role:
+            _worked[role] = time.monotonic()
+    return got
 
 
 def _probe(h: Any) -> bool:

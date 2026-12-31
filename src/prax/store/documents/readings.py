@@ -99,6 +99,14 @@ def check_mode(extractor: str, mode: str | None) -> None:
         raise ValueError(f"mode must be one of {allowed} for {extractor}")
 
 
+# who asks for a reading that waits behind all other work: a video's
+# pictures (the owner, 2026-12-31: "the order should always [be] to get the
+# transcripts first and then update the slide descriptions one by one
+# later"). ``steps.parse`` hands one out when nothing else waits, and
+# ``work.demand`` asks for the card's model for it only then
+LATER = "later"
+
+
 @_serialized
 def request_reading(
     con: sqlite3.Connection,
@@ -114,7 +122,9 @@ def request_reading(
     image).
 
     Requests queue: a document may wait for several readings at once, and
-    asking again for one it is already waiting for changes nothing. Until
+    asking again for one it is already waiting for changes nothing, but that
+    one waiting for ``LATER`` takes its turn with the rest once someone else
+    asks for it. Until
     migration 21 a request was one field on the document and a new one
     replaced whatever was waiting there.
     """
@@ -127,6 +137,13 @@ def request_reading(
         f" VALUES (?, ?, ?, ?, {_NOW})",
         (doc_id, extractor, mode, by),
     )
+    if by != LATER:
+        con.execute(
+            f"UPDATE readings SET asked_by = ?, mode = coalesce(?, mode), at = {_NOW}"
+            " WHERE doc_id = ? AND extractor = ? AND state = 'requested'"
+            " AND asked_by = ?",
+            (by, mode, doc_id, extractor, LATER),
+        )
     con.commit()
     waiting = con.execute(
         "SELECT extractor, mode, asked_by AS by, at, state FROM readings"
@@ -857,10 +874,12 @@ def readings_done_since(con: sqlite3.Connection, since: str) -> dict[str, int]:
 def waiting_since(con: sqlite3.Connection) -> dict[str, dict[str, Any]]:
     """Per extractor, when its oldest waiting request was asked for and
     whether a person asked for any of them (``asked_by``: ``human`` when
-    one did, else who did): what the card's plan weighs a wait by."""
+    one did, else who did): what the card's plan weighs a wait by. What was
+    asked for ``LATER`` has no wait to weigh and is left out."""
     rows = con.execute(
         "SELECT extractor, min(at), max(asked_by = 'human'), min(asked_by)"
-        " FROM readings WHERE state = 'requested' GROUP BY 1"
+        " FROM readings WHERE state = 'requested' AND asked_by <> ? GROUP BY 1",
+        (LATER,),
     ).fetchall()
     return {
         str(name or "?"): {
@@ -869,6 +888,18 @@ def waiting_since(con: sqlite3.Connection) -> dict[str, dict[str, Any]]:
         }
         for name, oldest, human, by in rows
     }
+
+
+def later_readings(con: sqlite3.Connection) -> dict[str, list[int]]:
+    """What was asked for ``LATER`` and waits: the documents by extractor."""
+    out: dict[str, list[int]] = {}
+    for name, doc_id in con.execute(
+        "SELECT extractor, doc_id FROM readings WHERE state = 'requested'"
+        " AND asked_by = ? ORDER BY id",
+        (LATER,),
+    ):
+        out.setdefault(str(name), []).append(int(doc_id))
+    return out
 
 
 def waiting_readings(

@@ -40,6 +40,9 @@ class HandOut:
     scope: str
     worker: str
     now: float
+    # whether a reading asked for ``store.LATER`` may go out now, by its
+    # extractor (``work.may_do_later``); a hand-out without one offers none
+    later: Callable[[str], bool] | None = None
 
     def free(self, item: int, step: str | None = None) -> bool:
         return leases.free(step or self.step, item, self.now)

@@ -126,6 +126,8 @@ def _requested_items(h: HandOut, room: int, taken: set[int]) -> list[dict[str, A
     )
     now = time.monotonic()
     for req in requests:
+        if req["by"] == store.LATER:
+            continue  # ``_later_item``, when the batch is empty
         doc_id = req["doc_id"]
         if len(items) >= room or not h.free(doc_id) or doc_id in taken:
             continue
@@ -141,6 +143,25 @@ def _requested_items(h: HandOut, room: int, taken: set[int]) -> list[dict[str, A
             items.append(item)
             offered.add(doc_id)
     return items
+
+
+def _later_item(h: HandOut) -> dict[str, Any] | None:
+    """One reading asked for ``store.LATER``, for a batch that holds nothing
+    else: alone, because the work that arrives meanwhile waits for it."""
+    for extractor, docs in store.later_readings(h.con).items():
+        if h.later is None or not h.later(extractor):
+            continue
+        for doc_id in docs:
+            if not h.free(doc_id):
+                continue
+            if leases.reading_deferred(extractor, doc_id, time.monotonic()):
+                continue
+            item = _request_item(
+                h, {"doc_id": doc_id, "extractor": extractor, "by": store.LATER}
+            )
+            if item is not None:
+                return item
+    return None
 
 
 def _request_item(h: HandOut, req: dict[str, Any]) -> dict[str, Any] | None:
@@ -213,6 +234,9 @@ class Parse(Step):
             if got is not None:
                 items.append(got)
                 taken.add(doc_id)
+        if not items:
+            last = _later_item(h)
+            items = [last] if last else []
         h.lease([i["doc_id"] for i in items])
         return h.batch(items)
 

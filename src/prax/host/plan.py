@@ -27,7 +27,8 @@ group of ``BATCH_ITEMS`` or more at once, which pays its swap back. The
 factor is the hysteresis: a swap costs minutes, so a reading that waited
 seconds is not worth one. In the night window (``NIGHT_HOURS`` from the
 worker's ``nightly`` hour, ``night_now``) every group goes. Otherwise it
-waits for its wait to grow or for the night.
+waits for its wait to grow or for the night. What was asked for ``later``
+(a video's pictures) goes when nothing else waits, day or night.
 
 Three things hold a "next" back. A role on the card that is still
 serving keeps it: a swap would end marker in the middle of a book. Only
@@ -152,7 +153,16 @@ def plan(
             "work_s": work_s,
             "waited_s": None if waited_s is None else round(waited_s),
         }
-        if holds:
+        if g.get("later"):
+            # behind all other work (``store.LATER``): the door says when its
+            # turn is (``work.may_do_later``), and the one being read ends first
+            if holds and (g.get("ready") or g.get("reading")):
+                row.update(decision="serving", why=f"{role} holds the card")
+            elif not holds and g.get("ready"):
+                row.update(decision="next", why="nothing else waits")
+            else:
+                row.update(decision="waits", why="until nothing else waits")
+        elif holds:
             row.update(decision="serving", why=f"{role} holds the card")
         elif g.get("action") == "ask":
             row.update(decision="next", why="an ask waits for it")

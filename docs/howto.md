@@ -2712,11 +2712,18 @@ video at a time:
 3. The document, in the shape the extension sends. The polish step, the
    vision pass and the player follow as for a capture.
 
-A list's next video is handed out only while fewer than four readings of
-videos wait (`store.VIDEOS_AHEAD`), so a channel of hundreds takes days and
-the other captures are still read between its talks. A video asked for by
-itself does not wait. Shorts, and what is live or still to come, are left
-out of a channel.
+What is said comes first, the slides later. A talk can be found by its
+words as soon as it is fetched, and a channel of 700 talks is fetched in
+about a day. Its pictures are asked for as `later` (`store.LATER`), as those
+of every video are: the vision model describes them one talk at a time when
+nothing else waits, so days or weeks after for a channel. "Nothing else"
+means no ask, no other reading, no step waiting for a model on the card, and
+none that used one in the last ten minutes (`work.may_do_later`). To have
+them sooner, press "do it now" on the Jobs page, or ask for the figures on
+one talk's page ("process…").
+
+A video asked for by itself is fetched before a list's. Shorts, and what is
+live or still to come, are left out of a channel.
 
 | What happens | What the step does |
 |---|---|

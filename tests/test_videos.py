@@ -374,22 +374,116 @@ def test_a_video_is_given_up_after_its_tries(client: TestClient) -> None:
     assert store.next_videos(con) == []
 
 
-def test_a_lists_videos_wait_for_the_readings_before_them(client: TestClient) -> None:
+def test_one_asked_for_by_itself_goes_before_a_list(client: TestClient) -> None:
     con = store.connect()
     source = store.add_video_source(con, CHANNEL)
-    store.want_videos(
-        con, [{"site": "youtube", "key": "listed1", "url": "l"}], source_id=source["id"]
-    )
-    for i in range(store.VIDEOS_AHEAD):
-        c = _capture(f"held{i:03}")
-        body = {k: c[k] for k in ("url", "html", "title", "video")}
-        doc = client.post("/ingest/html", json={**body, "mode": "video"}).json()
-        assert [v["key"] for v in store.next_videos(con)] == ["listed1"]
-        store.request_reading(con, doc["doc_id"], "figures", by="door")
-    assert store.next_videos(con) == []
-    # one a person asked for by itself does not wait
+    listed = [{"site": "youtube", "key": f"listed{i}", "url": "l"} for i in range(2)]
+    store.want_videos(con, listed, source_id=source["id"])
     store.want_videos(con, [{"site": "youtube", "key": KEY, "url": WATCH}])
-    assert [v["key"] for v in store.next_videos(con)] == [KEY]
+    got = [v["key"] for v in store.next_videos(con, limit=5)]
+    assert got == [KEY, "listed0", "listed1"]
+
+
+# --------------------------------------------- its pictures, after all else
+
+
+@pytest.fixture
+def talk(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> int:
+    """A talk with one slide on a host whose vision model has a role of its
+    own, up and answering."""
+    from prax import models, work
+    from prax.capture import pipeline
+
+    local = models.ModelSpec(
+        name="eyes", kind="openai", base_url="http://127.0.0.1:1/v1", model="v"
+    )
+    monkeypatch.setattr(models, "resolve", lambda s: local if s == "vision" else None)
+    monkeypatch.setattr(models, "ready", lambda spec: {"ok": True})
+    monkeypatch.setattr(pipeline, "free", lambda step: step == "vision")
+    monkeypatch.setattr(
+        work,
+        "role_work",
+        lambda: {"llama-server-eyes": ("figures",), "marker": ("marker",)},
+    )
+    for table in (work._now, work._wanted, work._worked, work._asks):
+        table.clear()
+    c = _capture(KEY)
+    png = b"\xff\xd8\xff\xe0 a slide"
+    c["html"] = videos.document(
+        c["video"], "Talk", "", [{"t": 0, "text": "said"}], [{"t": 5, "jpeg": png}]
+    )
+    body = {k: c[k] for k in ("url", "html", "title", "video")}
+    return int(
+        client.post("/ingest/html", json={**body, "mode": "video"}).json()["doc_id"]
+    )
+
+
+def _offered(client: TestClient) -> list[int]:
+    items = client.get("/work/parse", params={"scope": "all"}).json()["items"]
+    from prax.steps import leases
+
+    leases.release("parse", [i["doc_id"] for i in items])
+    return [i["doc_id"] for i in items]
+
+
+def test_a_talks_slides_are_read_when_nothing_else_waits(
+    client: TestClient, talk: int
+) -> None:
+    from prax import work
+
+    con = store.connect()
+    assert store.later_readings(con) == {"figures": [talk]}
+    assert _offered(client) == [talk]
+    demand = client.get("/work/demand", params={"plan": "true"}).json()
+    assert demand["roles"]["llama-server-eyes"] == 1 and demand["readings"] == {}
+    row = demand["plan"]["groups"][0]
+    assert (row["later"], row["decision"]) == (True, "next")
+
+    # another role has work: nothing of it is offered, or asks for the card
+    work._worked["llama-server"] = work.time.monotonic()
+    assert _offered(client) == []
+    demand = client.get("/work/demand", params={"plan": "true"}).json()
+    assert demand["roles"]["llama-server-eyes"] == 0
+    assert demand["plan"]["groups"][0]["decision"] == "waits"
+    work._worked["llama-server"] -= work.LATER_QUIET
+    assert _offered(client) == [talk]
+    # an ask holds the card, and a person's word opens it
+    with work.asking():
+        assert _offered(client) == []
+        work.do_now("llama-server-eyes", "figures")
+        assert _offered(client) == [talk]
+
+
+def test_a_slide_being_read_keeps_the_card_until_it_is_done(
+    client: TestClient, talk: int
+) -> None:
+    from prax import work
+    from prax.steps import leases
+
+    assert client.get("/work/parse").json()["items"][0]["doc_id"] == talk
+    work._worked["llama-server"] = work.time.monotonic()
+    demand = client.get("/work/demand").json()
+    assert demand["roles"]["llama-server-eyes"] == 1
+    leases.release("parse", [talk])
+    assert client.get("/work/demand").json()["roles"]["llama-server-eyes"] == 0
+
+
+def test_other_readings_go_before_the_slides_and_alone(
+    client: TestClient, talk: int
+) -> None:
+    con = store.connect()
+    c = _capture("another1")
+    c["html"] = videos.document(
+        c["video"], "B", "", [{"t": 0, "text": "b"}], [{"t": 1, "jpeg": b"\xff\xd8b"}]
+    )
+    body = {k: c[k] for k in ("url", "html", "title", "video")}
+    other = client.post("/ingest/html", json={**body, "mode": "video"}).json()["doc_id"]
+    assert _offered(client) == [talk]  # one at a time, the oldest first
+    # someone asks for one: it stands with the rest, and goes first, alone
+    store.request_reading(con, other, "figures", by="human")
+    assert _offered(client) == [other]
+    assert store.later_readings(con) == {"figures": [talk]}
+    assert store.pending_readings(con, other)[0]["by"] == "human"
 
 
 def test_a_list_given_up_is_not_listed_again(client: TestClient) -> None:

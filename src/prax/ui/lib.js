@@ -306,7 +306,7 @@ function waitingList(demand, roles, members, holder, plan) {
   const d = demand || {};
   const planned = ((plan || {}).groups || []);
   const rows = (d.groups || []).filter((g) => members.includes(g.role)).map((g) => {
-    const p = planned.find((x) => x.role === g.role && x.action === g.action);
+    const p = planned.find((x) => x.role === g.role && x.action === g.action && !x.later === !g.later);
     const when = g.hours_left == null ? "" : g.hours_left >= 48 ? `${Math.round(g.hours_left / 24)} days` : `${Math.round(g.hours_left)} h`;
     const pace = g.rate ? ` · ${g.rate}/h · about ${when} left` : "";
     const state = (roles[g.role] || {}).state || "?";
@@ -316,7 +316,7 @@ function waitingList(demand, roles, members, holder, plan) {
     const act = g.now
       ? ` · <span class="up-holder">asked for now${d.ask_holds ? ", after the answer in progress" : ""}</span>`
       : ` <button type="button" class="linkish up-now" data-role="${esc(g.role)}" data-action="${esc(g.action)}">do it now</button>`;
-    return `<li>${esc(g.role)}: ${g.waiting} ${esc(g.action)}${pace}${card}${planNote(p)}${act}</li>`;
+    return `<li>${esc(g.role)}: ${g.waiting} ${esc(g.action)}${g.later ? " after everything else" : ""}${pace}${card}${planNote(p)}${act}</li>`;
   });
   return rows.length ? `<ul class="servers up-waiting">${rows.join("")}</ul>` : "";
 }
