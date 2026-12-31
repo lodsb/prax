@@ -370,6 +370,23 @@ def test_real_model_embeds_and_ranks(monkeypatch: pytest.MonkeyPatch) -> None:
     assert vs.shape == (2, 384) and float(vs[0] @ q) > float(vs[1] @ q)
 
 
+def test_a_prefix_is_put_on_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """e5 has a word for a question and one for a passage. A question went
+    through ``embed`` and got both, "passage: query: …", from the day the
+    model was added until 2026-12-31."""
+    emb = embeddings.OnnxEmbedder(embeddings.MODELS["multilingual-e5-small"])
+    seen: list[str] = []
+
+    def vectors(texts: list[str]) -> np.ndarray:
+        seen.extend(texts)
+        return np.zeros((len(texts), emb.dim), dtype=np.float32)
+
+    monkeypatch.setattr(emb, "_vectors", vectors)
+    emb.embed_query("wo?")
+    emb.embed(["here"])
+    assert seen == ["query: wo?", "passage: here"]
+
+
 def test_the_door_embeds_a_query_on_the_cpu_and_the_worker_batches_where_told(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

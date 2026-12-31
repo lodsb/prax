@@ -168,10 +168,12 @@ class OnnxEmbedder:
         """Vectors for ``texts`` in order; batches are length-sorted so
         padding is minimal. A model trained with a document instruction
         gets it here (``passage_prefix``)."""
+        return self._vectors([self.spec.passage_prefix + t for t in texts])
+
+    def _vectors(self, texts: list[str]) -> np.ndarray:
+        """Vectors for ``texts`` as they are, their prefix already on."""
         if not texts:
             return np.zeros((0, self.dim), dtype=np.float32)
-        if self.spec.passage_prefix:
-            texts = [self.spec.passage_prefix + t for t in texts]
         self._resolve()
         encs = self._tokenizer.encode_batch(texts)
         order = sorted(range(len(texts)), key=lambda i: len(encs[i].ids))
@@ -184,7 +186,9 @@ class OnnxEmbedder:
         return out
 
     def embed_query(self, text: str) -> np.ndarray:
-        row: np.ndarray = self.embed([self.spec.query_prefix + text])[0]
+        """A question's vector, with the query prefix alone: until 2026-12-31
+        it went through ``embed``, and e5 read "passage: query: …"."""
+        row: np.ndarray = self._vectors([self.spec.query_prefix + text])[0]
         return row
 
 
